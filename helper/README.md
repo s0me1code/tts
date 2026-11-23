@@ -1,22 +1,37 @@
 # Helper
 
-Minimal Python FastAPI local helper for TTS.
+Local TTS helper: FastAPI `/health` + tray app for the packaged **prod** build.
 
-Dev surface so far: `GET /health` → `{"status":"ok"}` (CORS open to the local Next site).
+## Channels
 
-## Run
+| How you run it | `channel` | Website (deployed) |
+|---|---|---|
+| `uvicorn app.main:app` | `dev` | Treated as **not connected** (install prod) |
+| Packaged binary / `HELPER_CHANNEL=prod` | `prod` | Connected if version ≥ site expectation |
+
+`/health` → `{"status":"ok","channel":"…","version":"…"}` (version from `VERSION`).
+
+## Dev (no tray)
 
 ```bash
 cd helper
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Health check: `http://127.0.0.1:8000/health`
+## Prod tray (local smoke)
 
-## Layout
+```bash
+HELPER_CHANNEL=prod python -m app
+```
 
-- `app/` — FastAPI application package
-- `requirements.txt` — FastAPI + uvicorn
+## Linux package
+
+```bash
+./packaging/build-linux.sh
+# → website/public/downloads/tts-helper-linux-x64 (+ .tar.gz)
+./packaging/install-linux.sh ./dist/tts-helper
+```
+
+Windows / macOS installers are built by GitHub Actions on `helper-v*` tags.

@@ -11,6 +11,10 @@ __pycache__/
 venv/
 .env
 .pytest_cache/
+helper/build/
+helper/dist/
+helper/*.spec.bak
+
 
 # Node (website keeps its own; root ignore for safety)
 node_modules/
@@ -18,3 +22,4 @@ node_modules/
 out/
 dist/
 *.log
+website/.vercel/

@@ -3,23 +3,42 @@
 import { useEffect, useState } from "react"
 
 import {
-  checkHelperHealth,
+  EXPECTED_HELPER_VERSION,
+  acceptDevChannel,
+  classifyHealth,
+  fetchHelperHealth,
   type HelperConnectionState,
+  type HelperHealth,
 } from "@/lib/helper"
 
 const POLL_MS = 5_000
 
-/** Polls the local helper `/health` endpoint. Development smoke only. */
-export function useHelperStatus(): HelperConnectionState {
+export type HelperStatusSnapshot = {
+  state: HelperConnectionState
+  health: HelperHealth | null
+  expectedVersion: string
+}
+
+/** Polls local helper /health and classifies prod install / update state. */
+export function useHelperStatus(): HelperStatusSnapshot {
   const [state, setState] = useState<HelperConnectionState>("checking")
+  const [health, setHealth] = useState<HelperHealth | null>(null)
 
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
+    const acceptDev = acceptDevChannel()
 
     async function poll() {
-      const ok = await checkHelperHealth(undefined, controller.signal)
-      if (!cancelled) setState(ok ? "connected" : "not-connected")
+      const next = await fetchHelperHealth(undefined, controller.signal)
+      if (cancelled) return
+      setHealth(next)
+      setState(
+        classifyHealth(next, {
+          expectedVersion: EXPECTED_HELPER_VERSION,
+          acceptDev,
+        })
+      )
     }
 
     void poll()
@@ -32,5 +51,9 @@ export function useHelperStatus(): HelperConnectionState {
     }
   }, [])
 
-  return state
+  return {
+    state,
+    health,
+    expectedVersion: EXPECTED_HELPER_VERSION,
+  }
 }

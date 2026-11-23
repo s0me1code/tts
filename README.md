@@ -22,4 +22,6 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:3000`. In development, the header shows helper connection status (connected / not connected) via a real `http://127.0.0.1:8000/health` check.
+Open `http://localhost:3000`. The header shows helper status. Deployed sites only accept a **prod** helper (`channel=prod`); plain `uvicorn` is `dev` and triggers an install prompt.
+
+Build/install Linux prod helper: `helper/packaging/build-linux.sh` then download from `/downloads/` on the site (or run `helper/packaging/install-linux.sh`).

@@ -1,0 +1,95 @@
+name: Helper release
+
+on:
+  push:
+    tags:
+      - "helper-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: tts-helper-linux-x64
+          - os: windows-latest
+            artifact: tts-helper-windows-x64.exe
+          - os: macos-latest
+            artifact: tts-helper-macos-arm64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        working-directory: helper
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build with PyInstaller
+        working-directory: helper
+        run: pyinstaller --noconfirm packaging/tts-helper.spec
+
+      - name: Stage Linux artifact
+        if: runner.os == 'Linux'
+        working-directory: helper
+        run: |
+          cp dist/tts-helper "../${{ matrix.artifact }}"
+          cp packaging/install-linux.sh ../install-linux.sh
+          chmod +x "../${{ matrix.artifact }}" ../install-linux.sh
+
+      - name: Stage Windows artifact
+        if: runner.os == 'Windows'
+        working-directory: helper
+        shell: pwsh
+        run: |
+          Copy-Item dist/tts-helper.exe "../${{ matrix.artifact }}"
+          Copy-Item packaging/install-windows.ps1 ../install-windows.ps1
+
+      - name: Stage macOS artifact
+        if: runner.os == 'macOS'
+        working-directory: helper
+        run: |
+          cp dist/tts-helper "../${{ matrix.artifact }}"
+          cp packaging/install-macos.sh ../install-macos.sh
+          chmod +x "../${{ matrix.artifact }}" ../install-macos.sh
+
+      - name: Upload Linux release assets
+        if: runner.os == 'Linux'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ matrix.artifact }}
+            install-linux.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Windows release assets
+        if: runner.os == 'Windows'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ matrix.artifact }}
+            install-windows.ps1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload macOS release assets
+        if: runner.os == 'macOS'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ matrix.artifact }}
+            install-macos.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
