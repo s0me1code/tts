@@ -18,6 +18,7 @@ helper/*.spec.bak
 
 # Node (website keeps its own; root ignore for safety)
 node_modules/
+.pnpm-store/
 .next/
 out/
 dist/
