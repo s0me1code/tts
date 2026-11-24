@@ -2,7 +2,7 @@
 
 **Purpose of this document:** it holds everything decided so far in the brainstorming sessions, so a new chat can continue from the same understanding. Read it fully before answering anything about the project.
 
-**Where we are:** feature inventory exists; tech stack is decided (section 6). First implementation slice is **setup connection smoke tests** (helper↔website, WorkOS, Postgres, R2; extension as a commented placeholder). Interface design and full feature phases after that.
+**Where we are:** feature inventory and the Auth/Voices rules are decided (sections 2, 3, and 6). Local helper records use a SQLite file in the helper data directory (section 3). Current work is the Phase 0 connection smokes in section 9. Auth screens start after those smokes pass.
 
 **Working notes for the assistant**
 - The owner dictates messages by voice, so some words may be transcription errors. Interpret by context, and confirm when something is unclear.
@@ -82,8 +82,10 @@ Confirmed contents: helper status (connected, not running, or not installed, wit
 ### 2.4 Voice data model
 
 - **Numeric attributes** on the voice: **speed** and **performance score**. They are numbers, so they are **not** tags.
-- **Performance score** is the average of the voice's score in tier lists. It is calculated, not set by hand.
-- **Reviews** and **usage** are recorded per voice. Usage is tracked per source, which feeds the pie chart on the detail view.
+- **Performance score** is the average of the voice's tier numbers. It is calculated, not set by hand. Only placements from users who approved community sharing are included.
+- Tier letters map to numbers: **S = 6, A = 5, B = 4, C = 3, D = 2, F = 1**.
+- **Reviews** are text, one row per user per voice. A second submission from the same user does not create a second row. Moderation is still open.
+- **Usage** is recorded per voice and per source, which feeds the pie chart. One use is one source chapter. Pasted text with no source chapter counts as word count ÷ 1000.
 - **Tag groups** are categories: Gender, Tone, Accent, Language, and Granularity.
 - **Tags** are the values inside a group (for example, Male and Female in Gender).
 - **Granularity** has two tags: *word-by-word* and *sentence-by-sentence*.
@@ -98,11 +100,11 @@ Voice:     id, name, speed, performance_score (calculated),
 VoiceTag:  voice_id, tag_id
 TierList:  id, user_id, name, visibility (private or public)
 TierEntry: tier_list_id, voice_id, tier
-Review:    id, voice_id, user_id, (rating and text, to be defined)
+Review:    id, voice_id, user_id, text
 VoiceUsage: voice_id, source_id, count
 ```
 
-Speed is best expressed as a real-time factor, for example "how long one hour of audio takes to generate".
+**Speed** is calculated, not typed in. It is the total processing seconds divided by the total words, shown as seconds per 1,000 words (for example, "5 sec per 1k words").
 
 ### 2.5 Group: Processed
 
@@ -142,8 +144,9 @@ Speed is best expressed as a real-time factor, for example "how long one hour of
 
 ### 2.7 Group: Account
 
-- **Profile and Account:** registration, login, account details.
+- **Profile and Account:** registration, login, account details. The account row is keyed by the WorkOS user id.
 - **Settings:** helper connection settings, the community data-sharing choice, and general preferences.
+- **Who must be logged in.** Browse Voices, voice detail, Voice Collections, and Browse Tier Lists are public reads. Profile, Settings, Create Tier List, Favorites, reviews, and the sharing choice require login.
 
 ---
 
@@ -161,11 +164,26 @@ Every processed item has two independent settings.
 - Items can move between states: upload to the cloud, remove the local copy, change visibility.
 - Audio should be compressed before upload to control cloud storage cost.
 
+### Where each kind of data is saved
+
+Users do not install Postgres. The product database is hosted, and only the website talks to it. The helper writes this computer's data into its own folder.
+
+| Store | What it holds |
+|---|---|
+| **Hosted Postgres** | Records that must exist when this computer is off: accounts, the sharing choice, the voice catalog, tags, collections, tier lists, reviews, usage counts, and the processed-item row (source, voice, word count, processing seconds, location, visibility, cloud object key). |
+| **Helper disk** | This computer only. Chapter text, audio, and timestamps under `text/` and `audio/`. Model weights under `models/`. Machine records in one SQLite file, `local.db`: the queue, the installed-model list, this machine's speed benchmark, and the paths of local chapters. The website never writes this folder. A phone cannot see it. |
+| **Cloudflare R2** | The cloud copy of compressed audio, and the text a phone needs, only when the item lives in the cloud or in both places. The hosted Postgres row stores the object key. |
+| **WorkOS** | Identity only. Hosted Postgres stores `workos_user_id`. App data does not live in WorkOS. |
+
+The helper data directory is `$XDG_DATA_HOME/tts-helper`, or `~/.local/share/tts-helper` when `XDG_DATA_HOME` is unset. `TTS_HELPER_DATA_DIR` overrides the whole path. `local.db` sits in that directory beside `text/`, `audio/`, and `models/`. SQLite ships with Python, so the helper opens a file. There is no database server on the user's machine.
+
+The hosted database is Aiven: user `avnadmin`, host `pg-2e2965b1-tts-db.f.aivencloud.com`, port `10501`, database `defaultdb`, `sslmode=require`. The password stays in the gitignored `.env` as `DATABASE_URL`. A local Docker database was only an earlier stand-in and is not this database.
+
 ### Community data sharing (opt-in)
 
-- At the beginning, the user is asked whether they want to see how other people rate and use voices: the voice score, reviews, and voice usage.
-- **Approved:** the user shares their own data and can see other people's data.
-- **Not approved:** the user does not share their data and does **not** see other people's data.
+- The question is asked on first login, before any community voice data is shown.
+- **Approved:** the user shares their own tier scores, reviews, and usage, and can see other people's. This choice cannot be switched back to declined.
+- **Declined:** the user does not share, and does not see other people's scores, reviews, or usage. They still see their own. Declined can later be switched to approved in Settings.
 - It is a two-way exchange. Seeing community data requires sharing your own.
 
 ---
@@ -182,7 +200,7 @@ A background app with no window, only a tray icon showing that it is running (an
 - **Model management:** download, install, and remove models, with progress.
 - **Content fetching:** fetch chapter text from supported sources.
 - **Processing:** run TTS on the GPU through a job queue with run, pause, stop, and progress.
-- **Local storage:** save audio and text on the user's machine.
+- **Local storage:** save chapter text, audio, models, and `local.db` under the helper data directory in section 3. The helper is the only writer.
 - **Auto-update.**
 
 ### Why the helper fetches content
@@ -226,19 +244,22 @@ This was confirmed as possible and is a well-established pattern.
 |---|---|
 | Voices | Curated by the owner, no cloning, no user uploads |
 | Models | One per voice, installed on demand |
-| Speed | A number on the voice, used instead of a processing-weight field |
+| Speed | Calculated: total processing seconds ÷ total words, shown as seconds per 1,000 words. Not a hand-set field |
 | Voice traits | Tag groups and tags (Granularity is a tag group) |
 | Content fetching | Done by the local helper |
 | Helper delivery | Background app with a tray icon, no interface |
 | Interface | Entirely on the website |
 | Sources | Supported websites, URL paste for now, extension later |
 | Storage | Two independent settings: location and visibility |
-| Performance score | Average of the voice's scores across tier lists |
+| Performance score | Average of tier numbers (S=6, A=5, B=4, C=3, D=2, F=1), from approved users only |
 | Voice reputation | Reviews, usage count, and a pie chart of usage by source |
 | Time estimates | Personalized, based on a benchmark of the user's machine |
 | Tier lists | Multiple per user, private or public |
 | Player | Chapter navigation, speed control, and resume |
-| Community data | Opt-in and two-way: users see others' scores, reviews, and usage only if they share their own |
+| Community data | Opt-in and two-way. Approved is permanent. Declined can become approved. Own scores, review, and usage stay visible either way |
+| Who must log in | Public reads: Browse Voices, voice detail, Voice Collections, Browse Tier Lists. Login for writes: account, settings, tier lists, favorites, reviews, sharing choice |
+| Reviews | Text only, one per user per voice |
+| Usage | One source chapter, or words ÷ 1000 for pasted text |
 
 ### Tech stack
 
@@ -246,29 +267,26 @@ This was confirmed as possible and is a well-established pattern.
 |---|---|
 | Website | Next.js (App Router) + Tailwind + shadcn, pnpm |
 | Auth | WorkOS |
-| Database | Postgres |
-| Cloud audio / objects | Cloudflare R2 |
+| Database | Hosted Postgres. Users do not install it |
+| Local helper index | SQLite file `local.db` in the helper data directory |
+| Cloud audio / objects | Cloudflare R2 bucket `tts-audio` |
 | Local helper | Python FastAPI + tray + PyTorch |
 | Helper platforms | Windows, Mac, and Linux from v1 |
 | Helper packaging | Small installer; CUDA/runtime/models downloaded on demand |
-| Testing | TDD with real data and real calls (no mocks). Phase 0: setup smokes for helper↔website (dev and prod differ), WorkOS, Postgres, R2; browser extension as a commented placeholder only |
+| Testing | TDD with real data and real calls (no mocks). Phase 0 smokes are listed in section 9 |
 
 ---
 
 ## 7. Open items
 
-- **Tier-to-score mapping.** How tiers turn into numbers for the average (for example S = 5 down to F = 1).
-- **Reviews.** The format (star rating, text, or both), whether one review per user, and any moderation.
-- **Usage counting.** What counts as one use (a job or a chapter), and how the helper reports it to the server, including for items kept only locally.
-- **Data sharing details.** Exactly what "your data" covers (tier-list scores, reviews, usage), whether the choice can be changed later in Settings, and whether a user who has not opted in still sees their own data. Also confirm that "not approved" means they do not see other people's data. The dictated message was ambiguous on that point.
-- **Speed measurement.** How a voice's average speed is measured and kept up to date.
+- **Review moderation.** Reviews are text, one per user per voice. What happens to abusive text is still open.
+- **Reporting local-only usage.** One use is one chapter (or words ÷ 1000 for pasted text). How the helper reports that to Postgres when the audio stays on the machine is still open.
 - **Copyright and takedown.** Sharing audio of novels publicly is the biggest legal risk. Rules are needed for what can be shared and how reports are handled.
 - **Model and voice licenses.** Commercial use and redistribution terms still apply even without cloning.
 - **Cloud storage limits** and compression settings.
 - **Starting TTS engines and voices.**
 - **Which source websites** to support first.
-- **Repo.** Whether an existing repository is used or a new one is scaffolded.
-- **Later phases** after setup smokes (full feature delivery order).
+- **Later phases** after setup smokes (full feature delivery order). Auth is the first feature slice after section 9 passes.
 
 ---
 
@@ -284,3 +302,18 @@ This was confirmed as possible and is a well-established pattern.
 - Notifications
 - Multiple voices per book
 - Auto-fetching new chapters
+
+---
+
+## 9. Phase 0 smoke tests
+
+These are real connections. A pass is a live call, not a stub. Feature work waits until the blocked rows below are either passing or explicitly skipped.
+
+| Check | Pass means | Status |
+|---|---|---|
+| Helper ↔ website | `GET /health` returns `status`, `channel`, and `version`. A `dev` channel is not "connected" on a production site. | Passed. Live `/health` returned `dev` `0.1.0`. The site treats that as connected in development and as not connected in production. |
+| Postgres | Connect to hosted database `defaultdb` and run `SELECT current_database()`. | Passed. Live Aiven call returned `defaultdb`. Script is `scripts/smoke-postgres.sh`. |
+| WorkOS | The API key can call the User Management API, and the client id has an issuer document. | Passed. User list returned, and the client issuer document returned HTTP 200. The key is not stored in the repo. |
+| Local files | The helper writes a file under its data directory and reads the same bytes back. | Passed. `helper/tests/test_local_store.py`. |
+| R2 | Put, get, and delete one small object in bucket `tts-audio`. | Passed. Bucket created. Put, get, and delete of `smoke/probe.txt` succeeded. Script is `scripts/smoke-r2.sh`. |
+| Extension | A comment in the repo that the extension is later. No install and no request. | Placeholder is `extension/README.md`. |
