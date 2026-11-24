@@ -1,5 +1,6 @@
 import { AppBreadcrumb } from "@/components/app-breadcrumb"
 import { AppSidebar } from "@/components/app-sidebar"
+import { AuthNav } from "@/components/auth-nav"
 import { HelperStatus } from "@/components/helper-status"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -28,8 +29,9 @@ export default function AppLayout({
               />
               <AppBreadcrumb />
             </div>
-            <div className="px-4">
+            <div className="flex items-center gap-3 px-4">
               <HelperStatus />
+              <AuthNav />
             </div>
           </header>
           <div className="flex flex-1 flex-col gap-4 p-6">{children}</div>
