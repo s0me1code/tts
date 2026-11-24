@@ -1,7 +1,5 @@
+import { BrowseVoices } from "@/components/browse/browse-voices"
+
 export default function Page() {
-  return (
-    <h1 className="font-heading text-base font-medium text-foreground">
-      Browse Voices
-    </h1>
-  )
+  return <BrowseVoices />
 }
