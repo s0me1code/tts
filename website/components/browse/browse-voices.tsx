@@ -2,74 +2,348 @@
 
 import * as React from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { Cancel01Icon, PlayIcon } from "@hugeicons/core-free-icons"
+import { motion } from "motion/react"
 
 import { useSetInsetAside } from "@/components/inset-aside"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { useHelperStatus } from "@/hooks/use-helper-status"
+import { easeInOutTransition } from "@/lib/animation"
+import {
+  fetchInstalledModels,
+  formatModelSize,
+  installHelperModel,
+} from "@/lib/helper"
 import { cn } from "@/lib/utils"
+import type { VoiceCard, VoiceInstallInfo } from "@/db/voice-types"
 
-const PLACEHOLDER_VOICES = Array.from({ length: 24 }, (_, i) => `voice-${i + 1}`)
-const FILTER_ROWS = Array.from({ length: 8 }, (_, i) => `filter-${i + 1}`)
+const GENDER_TAGS = ["Female", "Male"] as const
 
-function VoiceCardSkeleton({
+function collectLanguages(voices: VoiceCard[]): string[] {
+  const set = new Set<string>()
+  for (const voice of voices) {
+    for (const tag of voice.tags) {
+      if (!GENDER_TAGS.includes(tag as (typeof GENDER_TAGS)[number])) {
+        set.add(tag)
+      }
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b))
+}
+
+function voiceMatchesFilters(
+  voice: VoiceCard,
+  search: string,
+  genders: Set<string>,
+  languages: Set<string>
+): boolean {
+  const q = search.trim().toLowerCase()
+  if (q && !voice.name.toLowerCase().includes(q)) return false
+  if (genders.size > 0 && !voice.tags.some((t) => genders.has(t))) return false
+  if (languages.size > 0 && !voice.tags.some((t) => languages.has(t))) {
+    return false
+  }
+  return true
+}
+
+function previewTone(voice: VoiceCard): string {
+  const female = voice.tags.includes("Female")
+  if (female) {
+    return "from-[oklch(0.72_0.12_55)] via-[oklch(0.55_0.14_45)] to-[oklch(0.32_0.06_40)]"
+  }
+  return "from-[oklch(0.62_0.08_70)] via-[oklch(0.42_0.07_50)] to-[oklch(0.24_0.04_45)]"
+}
+
+function FilterTag({
+  label,
   selected,
-  onSelect,
+  onToggle,
+  testId,
 }: {
+  label: string
   selected: boolean
-  onSelect: () => void
+  onToggle: () => void
+  testId: string
 }) {
   return (
     <button
       type="button"
-      onClick={onSelect}
+      onClick={onToggle}
+      data-testid={testId}
+      aria-pressed={selected}
       className={cn(
-        "flex flex-col gap-3 rounded-xl p-3 text-left transition-colors",
-        "ring-1 ring-transparent hover:bg-muted/60",
-        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        selected && "bg-muted/80 ring-border"
+        "rounded-md px-3 py-1.5 text-sm transition-colors",
+        "ring-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        selected
+          ? "bg-primary text-primary-foreground ring-primary"
+          : "bg-muted/60 text-foreground/80 ring-transparent hover:bg-muted hover:text-foreground"
       )}
     >
-      <Skeleton className="aspect-square w-full rounded-lg" />
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-3.5 w-3/4" />
-        <Skeleton className="h-3 w-1/2" />
-      </div>
+      {label}
     </button>
   )
 }
 
-function FilterCardSkeleton() {
+function FilterPanel({
+  search,
+  onSearch,
+  genders,
+  onToggleGender,
+  languages,
+  selectedLanguages,
+  onToggleLanguage,
+  onClear,
+  activeCount,
+  voiceCountLabel,
+}: {
+  search: string
+  onSearch: (value: string) => void
+  genders: Set<string>
+  onToggleGender: (tag: string) => void
+  languages: string[]
+  selectedLanguages: Set<string>
+  onToggleLanguage: (tag: string) => void
+  onClear: () => void
+  activeCount: number
+  voiceCountLabel: string
+}) {
   return (
-    <aside className="flex w-60 shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-sm">
-      <div className="shrink-0 border-b border-border px-4 py-3">
-        <Skeleton className="h-4 w-16" />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-3 w-16" />
-          <Skeleton className="h-9 w-full rounded-lg" />
+    <aside
+      className="flex max-h-full w-72 shrink-0 flex-col self-start overflow-y-auto rounded-xl border border-border bg-card text-card-foreground shadow-sm"
+      data-testid="voice-filters"
+    >
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <div className="flex min-w-0 flex-1 flex-row items-baseline gap-2">
+          <h2 className="font-heading text-base font-medium text-foreground">
+            Filters
+          </h2>
+          <p
+            className="text-base text-muted-foreground"
+            data-testid="voice-count"
+          >
+            {voiceCountLabel}
+          </p>
         </div>
-        {FILTER_ROWS.map((id) => (
-          <div key={id} className="flex flex-col gap-2.5">
-            <Skeleton className="h-3 w-20" />
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-8 w-full rounded-lg" />
-              <Skeleton className="h-8 w-full rounded-lg" />
-              <Skeleton className="h-8 w-4/5 rounded-lg" />
-            </div>
+        {activeCount > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 shrink-0 px-2.5 text-sm"
+            onClick={onClear}
+            data-testid="clear-filters"
+          >
+            Clear ({activeCount})
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-6 p-4">
+        <div className="flex flex-col gap-2">
+          <Label
+            htmlFor="voice-search"
+            className="text-sm text-muted-foreground"
+          >
+            Search
+          </Label>
+          <Input
+            id="voice-search"
+            data-testid="voice-search"
+            placeholder="Voice name…"
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            className="rounded-lg text-base"
+          />
+        </div>
+
+        <fieldset className="flex flex-col gap-2.5">
+          <legend className="text-sm font-medium text-muted-foreground">
+            Gender
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {GENDER_TAGS.map((tag) => (
+              <FilterTag
+                key={tag}
+                label={tag}
+                selected={genders.has(tag)}
+                onToggle={() => onToggleGender(tag)}
+                testId={`filter-gender-${tag.toLowerCase()}`}
+              />
+            ))}
           </div>
-        ))}
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2.5">
+          <legend className="text-sm font-medium text-muted-foreground">
+            Language
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {languages.map((tag) => (
+              <FilterTag
+                key={tag}
+                label={tag}
+                selected={selectedLanguages.has(tag)}
+                onToggle={() => onToggleLanguage(tag)}
+                testId={`filter-language-${tag.toLowerCase().replace(/\s+/g, "-")}`}
+              />
+            ))}
+          </div>
+        </fieldset>
       </div>
     </aside>
   )
 }
 
-function VoiceInspectorSkeleton({ onClose }: { onClose: () => void }) {
+function VoiceCardView({
+  voice,
+  selected,
+  onSelect,
+  index,
+}: {
+  voice: VoiceCard
+  selected: boolean
+  onSelect: () => void
+  index: number
+}) {
+  const gender = voice.tags.find((t) =>
+    GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
+  )
+  const language = voice.tags.find(
+    (t) => !GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
+  )
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <motion.button
+      type="button"
+      onClick={onSelect}
+      data-testid={`voice-card-${voice.engineVoiceId}`}
+      aria-pressed={selected}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ ...easeInOutTransition, delay: Math.min(index, 12) * 0.03 }}
+      className={cn(
+        "relative flex min-h-36 w-full flex-col justify-between overflow-hidden rounded-xl bg-gradient-to-br p-4 text-left",
+        "transition-[transform,box-shadow,filter] duration-200",
+        "hover:brightness-110",
+        "focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none",
+        selected
+          ? "z-[1] scale-[1.02] shadow-lg ring-2 ring-white ring-offset-2 ring-offset-background"
+          : "ring-0",
+        previewTone(voice)
+      )}
+    >
+      <div className="pointer-events-none absolute inset-0 [background-image:radial-gradient(circle_at_20%_20%,white_0.5px,transparent_0.6px)] [background-size:10px_10px] opacity-30" />
+      {selected ? (
+        <span className="absolute top-3 right-3 z-[1] rounded-md bg-white px-2 py-0.5 text-sm font-medium text-foreground">
+          Selected
+        </span>
+      ) : null}
+      <div className="relative flex flex-col gap-1">
+        <span className="font-heading text-xl leading-tight font-medium text-white">
+          {voice.name}
+        </span>
+        <span className="text-sm text-white/80">{voice.modelName}</span>
+      </div>
+      <div className="relative flex flex-wrap gap-2">
+        {gender ? (
+          <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
+            {gender}
+          </span>
+        ) : null}
+        {language ? (
+          <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
+            {language}
+          </span>
+        ) : null}
+      </div>
+    </motion.button>
+  )
+}
+
+function SampleRow({ label }: { label: string }) {
+  return (
+    <button
+      type="button"
+      disabled
+      className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 text-left text-base text-muted-foreground disabled:opacity-70"
+    >
+      <span className="flex size-8 items-center justify-center rounded-full bg-background ring-1 ring-border">
+        <HugeiconsIcon icon={PlayIcon} strokeWidth={2} className="size-4" />
+      </span>
+      <span className="flex-1 truncate">{label}</span>
+      <span className="text-sm">Soon</span>
+    </button>
+  )
+}
+
+function VoiceInspector({
+  voice,
+  installInfo,
+  onClose,
+}: {
+  voice: VoiceCard
+  installInfo: VoiceInstallInfo | null
+  onClose: () => void
+}) {
+  const { state } = useHelperStatus()
+  const [modelStatus, setModelStatus] = React.useState<
+    "loading" | "missing" | "installed"
+  >("loading")
+  const [installing, setInstalling] = React.useState(false)
+  const [installError, setInstallError] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+
+    async function check() {
+      setModelStatus("loading")
+      if (state === "checking") return
+      if (state !== "connected") {
+        if (!cancelled) setModelStatus("missing")
+        return
+      }
+      const installed = await fetchInstalledModels(undefined, controller.signal)
+      if (cancelled) return
+      if (!installed) {
+        setModelStatus("missing")
+        return
+      }
+      setModelStatus(
+        installed.some((m) => m.modelId === voice.modelId)
+          ? "installed"
+          : "missing"
+      )
+    }
+    void check()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [state, voice.modelId])
+
+  async function onInstall() {
+    setInstalling(true)
+    setInstallError(null)
+    const result = await installHelperModel(voice.modelId)
+    setInstalling(false)
+    if (!result.ok) {
+      setInstallError(result.error)
+      return
+    }
+    setModelStatus("installed")
+  }
+
+  const sizeLabel = installInfo ? formatModelSize(installInfo.sizeBytes) : null
+  const checkingModel = modelStatus === "loading"
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="voice-inspector">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <Skeleton className="h-4 w-28" />
+        <h2 className="font-heading text-base font-medium text-foreground">
+          Voice detail
+        </h2>
         <Button
           type="button"
           variant="ghost"
@@ -80,70 +354,223 @@ function VoiceInspectorSkeleton({ onClose }: { onClose: () => void }) {
           <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-        <Skeleton className="aspect-square w-full shrink-0 rounded-xl" />
+
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4 text-base">
         <div className="flex flex-col gap-2">
-          <Skeleton className="h-5 w-2/3" />
-          <Skeleton className="h-3.5 w-1/2" />
+          <h3 className="font-heading text-xl font-medium text-foreground">
+            {voice.name}
+          </h3>
+          <p className="text-base text-muted-foreground">{voice.modelName}</p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            {voice.tags.map((tag) => (
+              <span
+                key={tag}
+                className="rounded-md bg-muted px-2.5 py-1 text-sm text-foreground/80"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
         </div>
+
         <div className="flex flex-col gap-2">
-          <Skeleton className="h-3 w-16" />
-          <Skeleton className="h-20 w-full rounded-xl" />
+          <p className="text-sm font-medium text-muted-foreground">Model</p>
+          <div
+            className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-4"
+            data-testid="model-install-prompt"
+          >
+            {installInfo ? (
+              <>
+                <p className="text-base font-medium text-foreground">
+                  {installInfo.modelName}
+                </p>
+                <p className="text-base text-muted-foreground">
+                  Size: {sizeLabel}
+                </p>
+                <p className="text-base text-muted-foreground">
+                  {installInfo.hardwareRequirements}
+                </p>
+                {checkingModel ? (
+                  <p
+                    className="text-base text-muted-foreground"
+                    data-testid="model-status-loading"
+                  >
+                    Checking whether this model is installed…
+                  </p>
+                ) : modelStatus === "installed" ? (
+                  <p
+                    className="text-base text-muted-foreground"
+                    data-testid="model-ready"
+                  >
+                    Installed on this machine.
+                  </p>
+                ) : state !== "connected" ? (
+                  <p className="text-base text-muted-foreground">
+                    Connect the local helper to install this model.
+                  </p>
+                ) : (
+                  <p className="text-base text-muted-foreground">
+                    Not installed on this machine.
+                  </p>
+                )}
+                {installError ? (
+                  <p className="text-base text-destructive">{installError}</p>
+                ) : null}
+              </>
+            ) : (
+              <p className="text-base text-muted-foreground">
+                Model details unavailable.
+              </p>
+            )}
+          </div>
         </div>
+
         <div className="flex flex-col gap-2">
-          <Skeleton className="h-3 w-20" />
-          <Skeleton className="h-10 w-full rounded-xl" />
-          <Skeleton className="h-10 w-full rounded-xl" />
+          <p className="text-sm font-medium text-muted-foreground">Samples</p>
+          <SampleRow label="Original sample" />
+          <SampleRow label="Processed sample" />
         </div>
+
         <div className="mt-auto flex flex-col gap-2 pt-4">
-          <Skeleton className="h-10 w-full rounded-xl" />
-          <Skeleton className="h-10 w-full rounded-xl" />
+          {checkingModel ? (
+            <Button type="button" disabled data-testid="model-action-loading">
+              Checking model…
+            </Button>
+          ) : modelStatus === "missing" ? (
+            <Button
+              type="button"
+              onClick={() => void onInstall()}
+              disabled={installing || state !== "connected" || !installInfo}
+            >
+              {installing
+                ? "Installing…"
+                : `Install ${installInfo?.modelName ?? "model"}`}
+            </Button>
+          ) : (
+            <Button type="button" disabled title="Queue / process flow comes next">
+              Use voice
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={onClose}>
+            Close
+          </Button>
         </div>
       </div>
     </div>
   )
 }
 
-export function BrowseVoices() {
+function toggleInSet(set: Set<string>, value: string): Set<string> {
+  const next = new Set(set)
+  if (next.has(value)) next.delete(value)
+  else next.add(value)
+  return next
+}
+
+export function BrowseVoices({
+  voices,
+  installByVoiceId,
+}: {
+  voices: VoiceCard[]
+  installByVoiceId: Record<string, VoiceInstallInfo>
+}) {
   const setAside = useSetInsetAside()
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [search, setSearch] = React.useState("")
+  const [genders, setGenders] = React.useState<Set<string>>(() => new Set())
+  const [languages, setLanguages] = React.useState<Set<string>>(() => new Set())
+
+  const languageOptions = React.useMemo(
+    () => collectLanguages(voices),
+    [voices]
+  )
+
+  const filtered = React.useMemo(
+    () =>
+      voices.filter((voice) =>
+        voiceMatchesFilters(voice, search, genders, languages)
+      ),
+    [voices, search, genders, languages]
+  )
+
+  const selected = React.useMemo(
+    () => filtered.find((v) => v.id === selectedId) ?? null,
+    [filtered, selectedId]
+  )
+  const activeFilterCount =
+    genders.size + languages.size + (search.trim() ? 1 : 0)
 
   React.useEffect(() => {
-    if (!selectedId) {
+    if (selectedId && !filtered.some((v) => v.id === selectedId)) {
+      setSelectedId(null)
+    }
+  }, [filtered, selectedId])
+
+  React.useEffect(() => {
+    if (!selected) {
       setAside(null)
       return
     }
 
     setAside(
-      <VoiceInspectorSkeleton onClose={() => setSelectedId(null)} />
+      <VoiceInspector
+        key={selected.id}
+        voice={selected}
+        installInfo={installByVoiceId[selected.id] ?? null}
+        onClose={() => setSelectedId(null)}
+      />
     )
 
     return () => setAside(null)
-  }, [selectedId, setAside])
+  }, [selected, installByVoiceId, setAside])
+
+  const voiceCountLabel =
+    filtered.length === voices.length
+      ? `${filtered.length} voices`
+      : `${filtered.length} of ${voices.length} voices`
 
   return (
     <div className="flex min-h-0 flex-1 gap-5 overflow-hidden">
-      <FilterCardSkeleton />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden">
-        <div className="flex shrink-0 items-center justify-between gap-3">
-          <h1 className="font-heading text-base font-medium text-foreground">
-            Browse Voices
-          </h1>
-          <Skeleton className="h-8 w-36 rounded-lg" />
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+      <FilterPanel
+        search={search}
+        onSearch={setSearch}
+        genders={genders}
+        onToggleGender={(tag) => setGenders((prev) => toggleInSet(prev, tag))}
+        languages={languageOptions}
+        selectedLanguages={languages}
+        onToggleLanguage={(tag) =>
+          setLanguages((prev) => toggleInSet(prev, tag))
+        }
+        onClear={() => {
+          setSearch("")
+          setGenders(new Set())
+          setLanguages(new Set())
+        }}
+        activeCount={activeFilterCount}
+        voiceCountLabel={voiceCountLabel}
+      />
+      <div className="min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pr-3">
+        {filtered.length === 0 ? (
+          <p className="py-12 text-center text-base text-muted-foreground">
+            No voices match these filters.
+          </p>
+        ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {PLACEHOLDER_VOICES.map((id) => (
-              <VoiceCardSkeleton
-                key={id}
-                selected={selectedId === id}
+            {filtered.map((voice, index) => (
+              <VoiceCardView
+                key={voice.id}
+                voice={voice}
+                index={index}
+                selected={selectedId === voice.id}
                 onSelect={() =>
-                  setSelectedId((current) => (current === id ? null : id))
+                  setSelectedId((current) =>
+                    current === voice.id ? null : voice.id
+                  )
                 }
               />
             ))}
           </div>
-        </div>
+        )}
       </div>
     </div>
   )

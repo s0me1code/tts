@@ -1,6 +1,7 @@
 import type { IconSvgElement } from "@hugeicons/react"
 import {
   AiVoiceIcon,
+  CookingPotIcon,
   CpuIcon,
   Playlist01Icon,
   UserAccountIcon,
@@ -17,6 +18,21 @@ export type NavGroup = {
   match: (pathname: string) => boolean
   items: NavItem[]
 }
+
+/** Flat top-level links (same level as groups, no children). */
+export type NavLink = {
+  title: string
+  url: string
+  icon: IconSvgElement
+}
+
+export const navLinks: NavLink[] = [
+  {
+    title: "Kitchen",
+    url: "/kitchen",
+    icon: CookingPotIcon,
+  },
+]
 
 export const navGroups: NavGroup[] = [
   {
@@ -64,9 +80,14 @@ export const navGroups: NavGroup[] = [
 ]
 
 export function findNavForPath(pathname: string): {
-  group: NavGroup
+  group: NavGroup | null
   item: NavItem
 } | null {
+  for (const link of navLinks) {
+    if (link.url === pathname) {
+      return { group: null, item: { title: link.title, url: link.url } }
+    }
+  }
   for (const group of navGroups) {
     const item = group.items.find((entry) => entry.url === pathname)
     if (item) {

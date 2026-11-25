@@ -29,7 +29,7 @@ test.describe("Auth against real WorkOS and Postgres", () => {
 
   test("public reads stay reachable without a session", async ({ page }) => {
     await page.goto("/")
-    await expect(page.locator("h1")).toHaveText("Browse Voices")
+    await expect(page.getByTestId("voice-filters")).toBeVisible()
 
     await page.goto("/voices/collections")
     await expect(page.locator("h1")).toHaveText("Voice Collections")
@@ -136,7 +136,7 @@ test.describe("Auth against real WorkOS and Postgres", () => {
     await page.waitForURL(/sign-in|authkit\.|workos/i, { timeout: 30_000 })
 
     await page.goto("/")
-    await expect(page.locator("h1")).toHaveText("Browse Voices")
+    await expect(page.getByTestId("voice-filters")).toBeVisible()
     await page.goto("/voices/collections")
     await expect(page.locator("h1")).toHaveText("Voice Collections")
 

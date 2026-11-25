@@ -47,7 +47,7 @@ export function InsetAsideOutlet() {
         <motion.aside
           key="inset-aside"
           initial={{ opacity: 0, flexBasis: 0 }}
-          animate={{ opacity: 1, flexBasis: "33.333%" }}
+          animate={{ opacity: 1, flexBasis: "18%" }}
           exit={{ opacity: 0, flexBasis: 0 }}
           transition={easeInOutTransition}
           className={cn(

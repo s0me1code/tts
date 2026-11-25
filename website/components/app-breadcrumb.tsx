@@ -22,6 +22,19 @@ export function AppBreadcrumb() {
   }
 
   const { group, item } = match
+
+  if (!group) {
+    return (
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbPage>{item.title}</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+    )
+  }
+
   const groupHome = group.items[0]?.url ?? "/"
 
   return (

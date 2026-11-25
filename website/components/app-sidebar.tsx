@@ -32,7 +32,7 @@ import {
   easeInOutTransition,
   navIconVariants,
 } from "@/lib/animation"
-import { navGroups, type NavGroup } from "@/lib/nav"
+import { navGroups, navLinks, type NavGroup } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 const transparentChrome =
@@ -49,6 +49,7 @@ function openGroupsForPath(pathname: string): Record<string, boolean> {
 }
 
 function activeLeafUrl(pathname: string): string | undefined {
+  if (navLinks.some((link) => link.url === pathname)) return pathname
   for (const group of navGroups) {
     const match = group.items.find((item) => item.url === pathname)
     if (match) return match.url
@@ -188,6 +189,57 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   />
                 ) : null}
               </AnimatePresence>
+              {navLinks.map((link) => {
+                const isActive = pathname === link.url
+                const isHovered = hoveredLeaf === link.url
+                const showIcon = isActive || isHovered
+
+                return (
+                  <SidebarMenuItem
+                    key={link.url}
+                    className="py-2"
+                    onMouseEnter={() => setHoveredLeaf(link.url)}
+                    onMouseLeave={() => setHoveredLeaf(null)}
+                  >
+                    <SidebarMenuButton
+                      render={<Link href={link.url} ref={setItemRef(link.url)} />}
+                      tooltip={link.title}
+                      isActive={isActive}
+                      className={cn(
+                        "flex w-full justify-between",
+                        transparentChrome,
+                        (isActive || isHovered) &&
+                          "text-sidebar-accent-foreground"
+                      )}
+                    >
+                      <HugeiconsIcon
+                        icon={link.icon}
+                        strokeWidth={2}
+                        className="hidden size-4! group-data-[collapsible=icon]:block"
+                      />
+                      <h2 className="font-heading text-sm font-medium group-data-[collapsible=icon]:hidden">
+                        {link.title}
+                      </h2>
+                      <div className="flex items-center gap-1 group-data-[collapsible=icon]:hidden">
+                        <div className="h-6 w-6 overflow-hidden">
+                          <motion.div
+                            initial={false}
+                            variants={navIconVariants}
+                            animate={showIcon ? "show" : "hide"}
+                            transition={easeInOutTransition}
+                          >
+                            <HugeiconsIcon
+                              icon={link.icon}
+                              strokeWidth={2}
+                              className="size-6!"
+                            />
+                          </motion.div>
+                        </div>
+                      </div>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )
+              })}
               {navGroups.map((group) => {
                 const isActive = group.match(pathname)
                 const isOpen = (openGroups[group.title] ?? false) || isActive
