@@ -1,0 +1,83 @@
+import { config } from "dotenv"
+import { eq } from "drizzle-orm"
+import { resolve } from "node:path"
+import { beforeAll, describe, expect, it } from "vitest"
+
+import { db } from "./index"
+import { KOKORO_MODEL_ID, KOKORO_SPEAKERS } from "./kokoro-voices"
+import { models, voices } from "./schema"
+import {
+  getVoiceInstallInfo,
+  listVoiceCards,
+  seedKokoroCatalog,
+} from "./voices"
+
+config({ path: resolve(import.meta.dirname, "../../.env") })
+config({ path: resolve(import.meta.dirname, "../.env.local"), override: true })
+
+describe("Kokoro catalog against hosted Postgres", () => {
+  beforeAll(async () => {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is required for voice tests")
+    }
+    await seedKokoroCatalog({ force: true })
+  }, 120_000)
+
+  it("seeds model kokoro-82m with size and hardware requirements", async () => {
+    const [row] = await db()
+      .select()
+      .from(models)
+      .where(eq(models.id, KOKORO_MODEL_ID))
+      .limit(1)
+
+    expect(row).toBeTruthy()
+    expect(row!.name).toBe("Kokoro 82M")
+    expect(row!.engine).toBe("kokoro")
+    expect(row!.sizeBytes).toBeGreaterThan(0)
+    expect(row!.hardwareRequirements.length).toBeGreaterThan(0)
+  })
+
+  it("seeds every official Kokoro speaker on kokoro-82m with engine_voice_id", async () => {
+    const rows = await db()
+      .select()
+      .from(voices)
+      .where(eq(voices.modelId, KOKORO_MODEL_ID))
+
+    expect(rows.length).toBe(KOKORO_SPEAKERS.length)
+    for (const speaker of KOKORO_SPEAKERS) {
+      const hit = rows.find((r) => r.engineVoiceId === speaker.engineVoiceId)
+      expect(hit, speaker.engineVoiceId).toBeTruthy()
+      expect(hit!.modelId).toBe(KOKORO_MODEL_ID)
+      expect(hit!.engineVoiceId.length).toBeGreaterThan(0)
+    }
+  })
+
+  it("lists cards with name, tags, and linked model", async () => {
+    const cards = await listVoiceCards()
+    expect(cards.length).toBeGreaterThanOrEqual(KOKORO_SPEAKERS.length)
+
+    const heart = cards.find((c) => c.engineVoiceId === "af_heart")
+    expect(heart).toBeTruthy()
+    expect(heart!.name).toBe("Heart")
+    expect(heart!.modelId).toBe(KOKORO_MODEL_ID)
+    expect(heart!.modelName).toBe("Kokoro 82M")
+    expect(heart!.tags).toEqual(
+      expect.arrayContaining(["Female", "American English"])
+    )
+  })
+
+  it("returns model size and hardware requirements for install prompt", async () => {
+    const [voice] = await db()
+      .select()
+      .from(voices)
+      .where(eq(voices.engineVoiceId, "af_heart"))
+      .limit(1)
+
+    expect(voice).toBeTruthy()
+    const info = await getVoiceInstallInfo(voice!.id)
+    expect(info).toBeTruthy()
+    expect(info!.modelId).toBe(KOKORO_MODEL_ID)
+    expect(info!.sizeBytes).toBeGreaterThan(0)
+    expect(info!.hardwareRequirements.length).toBeGreaterThan(0)
+  })
+})

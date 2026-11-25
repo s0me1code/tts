@@ -13,11 +13,24 @@ Local TTS helper: FastAPI `/health` + tray app for the packaged **prod** build.
 
 ## Dev (no tray)
 
+Kokoro needs **Python 3.12** (`kokoro` does not support 3.14 yet). Prefer `uv`:
+
 ```bash
 cd helper
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+uv pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### Kokoro install / synth tests
+
+Real Hugging Face download + local synthesize (CPU). Needs network and `espeak-ng` for some languages.
+
+```bash
+cd helper
+source .venv/bin/activate
+python -m unittest tests.test_kokoro_models -v
 ```
 
 ## Prod tray (local smoke)

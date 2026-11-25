@@ -125,6 +125,107 @@ export function helperDownloads(): HelperDownload[] {
   ]
 }
 
+export type InstalledModel = {
+  modelId: string
+  installedAt: string
+}
+
+export async function fetchInstalledModels(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<InstalledModel[] | null> {
+  try {
+    const res = await fetch(`${baseUrl}/models`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const installed = (body as Record<string, unknown>).installed
+    if (!Array.isArray(installed)) return null
+    const out: InstalledModel[] = []
+    for (const row of installed) {
+      if (typeof row !== "object" || row === null) continue
+      const record = row as Record<string, unknown>
+      const modelId = record.model_id
+      const installedAt = record.installed_at
+      if (typeof modelId !== "string" || typeof installedAt !== "string") continue
+      out.push({ modelId, installedAt })
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+export async function installHelperModel(
+  modelId: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${baseUrl}/models/install`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model_id: modelId }),
+      signal,
+    })
+    if (!res.ok) {
+      const detail = await res.text()
+      return { ok: false, error: detail || `install failed (${res.status})` }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "invalid install response" }
+    }
+    const path = (body as Record<string, unknown>).path
+    if (typeof path !== "string") {
+      return { ok: false, error: "install response missing path" }
+    }
+    return { ok: true, path }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "install failed",
+    }
+  }
+}
+
+export async function uninstallHelperModel(
+  modelId: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/models/${encodeURIComponent(modelId)}`,
+      {
+        method: "DELETE",
+        cache: "no-store",
+        signal,
+      }
+    )
+    if (!res.ok) {
+      const detail = await res.text()
+      return { ok: false, error: detail || `uninstall failed (${res.status})` }
+    }
+    return { ok: true }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "uninstall failed",
+    }
+  }
+}
+
+export function formatModelSize(bytes: number): string {
+  const mb = bytes / (1024 * 1024)
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`
+  return `${Math.round(mb)} MB`
+}
+
 /** Prefer the archive that matches this browser's OS. */
 export function preferredHelperDownload(): HelperDownload {
   const all = helperDownloads()

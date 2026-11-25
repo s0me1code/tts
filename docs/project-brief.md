@@ -22,7 +22,7 @@ The website controls the helper. Users can also keep their content in the cloud,
 
 **Ground rules for this cycle**
 - Voices are **curated by the owner**. Users cannot add, upload, or clone voices. Voice cloning is out of scope for now and may come much later.
-- Each voice is tied to one model. The user does **not** install a model up front. When they pick a voice whose model is missing, the site prompts them to install it.
+- Each voice is tied to exactly one model; many voices may share that model. The user does **not** install a model up front. When they pick a voice whose model is missing, the site prompts them to install it. Installing a shared model (for example Kokoro-82M) unlocks every voice that points at it.
 - Content comes from **supported source websites**. For now the user pastes URLs. A browser extension comes in a later cycle.
 
 ---
@@ -48,7 +48,7 @@ Confirmed contents: helper status (connected, not running, or not installed, wit
 
 **Browse Voices**
 - All voices shown as cards.
-- Each card shows the voice's **name and tags**. It does **not** show processing weight or the linked model.
+- Each card shows the voice's **name**, **tags**, and **linked model**. It does **not** show processing weight.
 - Search and filter by tags (each tag group is a filter section), and by speed and performance score.
 - Clicking a card opens the detail view.
 
@@ -243,7 +243,7 @@ This was confirmed as possible and is a well-established pattern.
 | Topic | Decision |
 |---|---|
 | Voices | Curated by the owner, no cloning, no user uploads |
-| Models | One per voice, installed on demand |
+| Models | Each voice points at one model; many voices may share a model. Installed on demand. First engine: Kokoro-82M |
 | Speed | Calculated: total processing seconds ÷ total words, shown as seconds per 1,000 words. Not a hand-set field |
 | Voice traits | Tag groups and tags (Granularity is a tag group) |
 | Content fetching | Done by the local helper |
@@ -284,7 +284,6 @@ This was confirmed as possible and is a well-established pattern.
 - **Copyright and takedown.** Sharing audio of novels publicly is the biggest legal risk. Rules are needed for what can be shared and how reports are handled.
 - **Model and voice licenses.** Commercial use and redistribution terms still apply even without cloning.
 - **Cloud storage limits** and compression settings.
-- **Starting TTS engines and voices.**
 - **Which source websites** to support first.
 - **Later phases** after setup smokes (full feature delivery order). Auth is the first feature slice after section 9 passes.
 

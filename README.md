@@ -10,10 +10,10 @@ Local monorepo for the TTS product.
 ## Quick start
 
 ```bash
-# Helper (terminal 1)
+# Helper (terminal 1) — Python 3.12 required for Kokoro
 cd helper
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+uv venv --python 3.12 .venv && source .venv/bin/activate
+uv pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 # Website (terminal 2)

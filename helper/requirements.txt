@@ -3,3 +3,9 @@ uvicorn[standard]
 pystray
 Pillow
 pyinstaller
+huggingface_hub
+kokoro>=0.9.4
+soundfile
+numpy
+torch
+misaki[en]

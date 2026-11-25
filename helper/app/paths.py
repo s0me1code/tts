@@ -33,6 +33,11 @@ def kind_dir(kind: str) -> Path:
     return data_dir() / kind
 
 
+def model_dir(model_id: str) -> Path:
+    _check_name(model_id)
+    return kind_dir("models") / model_id
+
+
 def write_file(kind: str, name: str, data: bytes) -> Path:
     _check_name(name)
     folder = kind_dir(kind)
