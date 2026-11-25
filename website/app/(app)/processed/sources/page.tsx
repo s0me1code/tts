@@ -1,7 +1,5 @@
+import { BrowseSources } from "@/components/browse/browse-sources"
+
 export default function Page() {
-  return (
-    <h1 className="font-heading text-base font-medium text-foreground">
-      Sources
-    </h1>
-  )
+  return <BrowseSources />
 }
