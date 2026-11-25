@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,10 @@ class UnknownVoiceError(Exception):
         super().__init__(f"unknown Kokoro voice: {engine_voice_id}")
 
 
+class SynthesisCancelled(Exception):
+    """Raised when a cooperative cancel is requested mid-run."""
+
+
 def _voice_pack_path(root: Path, engine_voice_id: str) -> Path:
     return root / "voices" / f"{engine_voice_id}.pt"
 
@@ -45,6 +50,8 @@ def synthesize(
     engine_voice_id: str,
     *,
     outfile_name: str | None = None,
+    device: str = "cpu",
+    should_cancel: Callable[[], bool] | None = None,
 ) -> Path:
     if not is_installed(KOKORO_MODEL_ID):
         raise ModelNotInstalledError(KOKORO_MODEL_ID)
@@ -75,11 +82,13 @@ def synthesize(
         lang_code=lang_code,
         repo_id=KOKORO_HF_REPO,
         model=kmodel,
-        device="cpu",
+        device=device,
     )
 
     chunks: list[np.ndarray] = []
     for _gs, _ps, audio in pipeline(text, voice=str(voice_path)):
+        if should_cancel and should_cancel():
+            raise SynthesisCancelled()
         chunks.append(np.asarray(audio, dtype=np.float32))
 
     if not chunks:

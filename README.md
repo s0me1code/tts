@@ -5,7 +5,7 @@ Local monorepo for the TTS product.
 ## Parts
 
 - **`website/`** — Next.js app (Tailwind + shadcn/ui). Run with `pnpm` from that directory.
-- **`helper/`** — Python FastAPI local helper (`GET /health` only so far).
+- **`helper/`** — Python FastAPI local helper (models, jobs, hardware).
 
 ## Quick start
 
@@ -14,6 +14,7 @@ Local monorepo for the TTS product.
 cd helper
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install -r requirements.txt
+./scripts/ensure-torch.sh   # CUDA / ROCm / CPU based on your GPU
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 # Website (terminal 2)

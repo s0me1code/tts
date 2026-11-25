@@ -1,18 +1,28 @@
-"""FastAPI entrypoint: health, model install, synthesize."""
+"""FastAPI entrypoint: health, models, hardware, jobs, synthesize."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.engines.kokoro import UnknownVoiceError, synthesize
+from app.hardware import hardware_snapshot, set_force_cpu
+from app.jobs import JobValidationError, enqueue_job, get_job, list_jobs, stop_job
 from app.meta import helper_channel, helper_version
 from app.models_registry import (
     ModelNotInstalledError,
     install_model,
     list_installed,
     uninstall_model,
+)
+from app.processing_runs import (
+    get_processing_run,
+    list_processed,
+    voice_speed_sec_per_1k,
 )
 
 app = FastAPI(title="TTS Helper", version=helper_version())
@@ -25,7 +35,7 @@ app.add_middleware(
         "https://tts-some1code-projects.vercel.app",
         "https://tts-gamma-peach.vercel.app",
     ],
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "DELETE", "PUT"],
     allow_headers=["*"],
 )
 
@@ -39,6 +49,17 @@ class SynthesizeBody(BaseModel):
     engine_voice_id: str = Field(min_length=1)
 
 
+class ForceCpuBody(BaseModel):
+    force_cpu: bool
+
+
+class JobBody(BaseModel):
+    text: str = Field(min_length=1)
+    voice_id: str = Field(min_length=1)
+    engine_voice_id: str = Field(min_length=1)
+    model_id: str = Field(min_length=1)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {
@@ -46,6 +67,17 @@ def health() -> dict[str, str]:
         "channel": helper_channel(),
         "version": helper_version(),
     }
+
+
+@app.get("/hardware")
+def hardware() -> dict:
+    return hardware_snapshot()
+
+
+@app.put("/hardware/force-cpu")
+def hardware_force_cpu(body: ForceCpuBody) -> dict:
+    set_force_cpu(body.force_cpu)
+    return hardware_snapshot()
 
 
 @app.get("/models")
@@ -83,3 +115,88 @@ def synthesize_route(body: SynthesizeBody) -> dict[str, str]:
             detail={"error": "unknown_voice", "engine_voice_id": exc.engine_voice_id},
         ) from exc
     return {"path": str(path)}
+
+
+@app.get("/jobs")
+def jobs_list() -> dict:
+    return {"jobs": list_jobs()}
+
+
+@app.post("/jobs")
+def jobs_create(body: JobBody) -> dict:
+    try:
+        return enqueue_job(
+            text=body.text,
+            voice_id=body.voice_id,
+            engine_voice_id=body.engine_voice_id,
+            model_id=body.model_id,
+        )
+    except JobValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/jobs/{job_id}")
+def jobs_get(job_id: str) -> dict:
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
+
+
+@app.get("/jobs/{job_id}/audio")
+def jobs_audio(job_id: str) -> FileResponse:
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    if job.get("status") != "succeeded":
+        raise HTTPException(status_code=409, detail="audio not ready")
+    audio_path = job.get("audio_path")
+    if not isinstance(audio_path, str) or not audio_path:
+        raise HTTPException(status_code=404, detail="audio not found")
+    path = Path(audio_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="audio not found")
+    return FileResponse(
+        path,
+        media_type="audio/wav",
+        filename=path.name,
+    )
+
+
+@app.post("/jobs/{job_id}/stop")
+def jobs_stop(job_id: str) -> dict:
+    try:
+        return stop_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="job not found") from exc
+
+
+@app.get("/processed")
+def processed_list(limit: int = 20) -> dict:
+    return {"items": list_processed(limit=limit)}
+
+
+@app.get("/processed/{run_id}/audio")
+def processed_audio(run_id: str) -> FileResponse:
+    run = get_processing_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="processed item not found")
+    if run.get("status") != "succeeded":
+        raise HTTPException(status_code=409, detail="audio not ready")
+    audio_path = run.get("audio_path")
+    if not isinstance(audio_path, str) or not audio_path:
+        raise HTTPException(status_code=404, detail="audio not found")
+    path = Path(audio_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="audio not found")
+    return FileResponse(
+        path,
+        media_type="audio/wav",
+        filename=path.name,
+    )
+
+
+@app.get("/voices/{voice_id}/speed")
+def voice_speed(voice_id: str, compute_backend: str | None = None) -> dict:
+    speed = voice_speed_sec_per_1k(voice_id, compute_backend=compute_backend)
+    return {"voice_id": voice_id, "sec_per_1k_words": speed, "compute_backend": compute_backend}

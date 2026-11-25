@@ -1,4 +1,4 @@
-"""SQLite index for this machine (installed models, later queue/benchmark)."""
+"""SQLite index for this machine (installed models, preferences, processing runs)."""
 
 from __future__ import annotations
 
@@ -27,6 +27,40 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS preferences (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS processing_runs (
+                id TEXT PRIMARY KEY,
+                voice_id TEXT NOT NULL,
+                model_id TEXT NOT NULL,
+                word_count INTEGER NOT NULL,
+                duration_seconds REAL,
+                compute_backend TEXT NOT NULL,
+                device_name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                finished_at TEXT,
+                text TEXT,
+                audio_path TEXT
+            )
+            """
+        )
+        cols = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(processing_runs)").fetchall()
+        }
+        if "text" not in cols:
+            conn.execute("ALTER TABLE processing_runs ADD COLUMN text TEXT")
+        if "audio_path" not in cols:
+            conn.execute("ALTER TABLE processing_runs ADD COLUMN audio_path TEXT")
         conn.commit()
 
 

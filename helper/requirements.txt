@@ -7,5 +7,6 @@ huggingface_hub
 kokoro>=0.9.4
 soundfile
 numpy
-torch
 misaki[en]
+# Do NOT pin torch here — CUDA vs ROCm vs CPU wheels differ by GPU vendor.
+# After creating the venv: ./scripts/ensure-torch.sh

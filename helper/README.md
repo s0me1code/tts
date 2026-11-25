@@ -1,6 +1,8 @@
 # Helper
 
-Local TTS helper: FastAPI `/health` + tray app for the packaged **prod** build.
+Local TTS helper: FastAPI + tray app for the packaged **prod** build.
+
+APIs: `/health`, `/hardware`, `/models`, `/jobs`, `/synthesize`.
 
 ## Channels
 
@@ -8,8 +10,6 @@ Local TTS helper: FastAPI `/health` + tray app for the packaged **prod** build.
 |---|---|---|
 | `uvicorn app.main:app` | `dev` | Treated as **not connected** (install prod) |
 | Packaged binary / `HELPER_CHANNEL=prod` | `prod` | Connected if version ≥ site expectation |
-
-`/health` → `{"status":"ok","channel":"…","version":"…"}` (version from `VERSION`).
 
 ## Dev (no tray)
 
@@ -20,17 +20,37 @@ cd helper
 uv venv --python 3.12 .venv
 source .venv/bin/activate
 uv pip install -r requirements.txt
+./scripts/ensure-torch.sh          # picks CUDA / ROCm / CPU wheel from the GPU
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### Kokoro install / synth tests
+**Important:** do not `uv pip install torch` from the default index after an AMD setup — that often pulls **NVIDIA CUDA** Torch, which cannot use an AMD GPU (Kitchen then stays on CPU). Always use `./scripts/ensure-torch.sh`.
 
-Real Hugging Face download + local synthesize (CPU). Needs network and `espeak-ng` for some languages.
+### Torch runtime (CPU / NVIDIA / AMD)
+
+Model weights (`kokoro-82m`) are the same for everyone. The **PyTorch wheel** must match the machine. `ensure-torch.sh` detects PCI vendor and installs:
+
+| Machine | Wheel |
+|---|---|
+| NVIDIA | CUDA Torch |
+| AMD on Linux | ROCm Torch |
+| No discrete GPU | CPU Torch |
+
+`GET /hardware` reports `compute_backend`, `device_name`, `torch_build`, `physical_gpus`, and `warnings` (e.g. AMD GPU + CUDA Torch mismatch). Kitchen shows those warnings. Force CPU via `PUT /hardware/force-cpu`.
+
+AMD also needs working `/dev/kfd` (ROCm). If GPU access fails, add yourself to `render` and `video` and re-login:
+
+```bash
+sudo usermod -aG render,video "$USER"
+```
+
+### Tests
 
 ```bash
 cd helper
 source .venv/bin/activate
-python -m unittest tests.test_kokoro_models -v
+python -m unittest tests.test_hardware tests.test_processing_runs -v
+python -m unittest tests.test_kokoro_models tests.test_jobs -v   # needs network + model download
 ```
 
 ## Prod tray (local smoke)

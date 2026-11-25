@@ -226,6 +226,321 @@ export function formatModelSize(bytes: number): string {
   return `${Math.round(mb)} MB`
 }
 
+export type ComputeBackend = "cpu" | "cuda" | "rocm" | "mps"
+
+export type HardwareDevice = {
+  computeBackend: ComputeBackend
+  deviceName: string
+}
+
+export type HardwareWarning = {
+  code: string
+  message: string
+}
+
+export type HardwareSnapshot = {
+  available: HardwareDevice[]
+  selected: HardwareDevice
+  forceCpu: boolean
+  computeBackend: ComputeBackend
+  deviceName: string
+  torchBuild: string | null
+  warnings: HardwareWarning[]
+}
+
+function parseBackend(value: unknown): ComputeBackend | null {
+  if (
+    value === "cpu" ||
+    value === "cuda" ||
+    value === "rocm" ||
+    value === "mps"
+  ) {
+    return value
+  }
+  return null
+}
+
+function parseHardwareDevice(raw: unknown): HardwareDevice | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const record = raw as Record<string, unknown>
+  const backend = parseBackend(record.compute_backend)
+  const name = record.device_name
+  if (!backend || typeof name !== "string") return null
+  return { computeBackend: backend, deviceName: name }
+}
+
+export async function fetchHardware(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<HardwareSnapshot | null> {
+  try {
+    const res = await fetch(`${baseUrl}/hardware`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const record = body as Record<string, unknown>
+    const selected = parseHardwareDevice(record.selected)
+    const backend = parseBackend(record.compute_backend)
+    const deviceName = record.device_name
+    if (!selected || !backend || typeof deviceName !== "string") return null
+    const availableRaw = record.available
+    const available: HardwareDevice[] = []
+    if (Array.isArray(availableRaw)) {
+      for (const row of availableRaw) {
+        const device = parseHardwareDevice(row)
+        if (device) available.push(device)
+      }
+    }
+    const warnings: HardwareWarning[] = []
+    if (Array.isArray(record.warnings)) {
+      for (const row of record.warnings) {
+        if (typeof row !== "object" || row === null) continue
+        const w = row as Record<string, unknown>
+        if (typeof w.code === "string" && typeof w.message === "string") {
+          warnings.push({ code: w.code, message: w.message })
+        }
+      }
+    }
+    return {
+      available,
+      selected,
+      forceCpu: record.force_cpu === true,
+      computeBackend: backend,
+      deviceName,
+      torchBuild:
+        typeof record.torch_build === "string" ? record.torch_build : null,
+      warnings,
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function setHelperForceCpu(
+  forceCpu: boolean,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<HardwareSnapshot | null> {
+  try {
+    const res = await fetch(`${baseUrl}/hardware/force-cpu`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ force_cpu: forceCpu }),
+    })
+    if (!res.ok) return null
+    // Re-read via GET so parsing stays in one place.
+    return fetchHardware(baseUrl)
+  } catch {
+    return null
+  }
+}
+
+export type HelperJob = {
+  id: string
+  text: string
+  voiceId: string
+  engineVoiceId: string
+  modelId: string
+  status: string
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  audioPath: string | null
+  error: string | null
+  computeBackend: string | null
+  deviceName: string | null
+  wordCount: number
+  durationSeconds: number | null
+}
+
+function parseJob(raw: unknown): HelperJob | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.id !== "string" || typeof r.status !== "string") return null
+  return {
+    id: r.id,
+    text: typeof r.text === "string" ? r.text : "",
+    voiceId: typeof r.voice_id === "string" ? r.voice_id : "",
+    engineVoiceId: typeof r.engine_voice_id === "string" ? r.engine_voice_id : "",
+    modelId: typeof r.model_id === "string" ? r.model_id : "",
+    status: r.status,
+    createdAt: typeof r.created_at === "string" ? r.created_at : "",
+    startedAt: typeof r.started_at === "string" ? r.started_at : null,
+    finishedAt: typeof r.finished_at === "string" ? r.finished_at : null,
+    audioPath: typeof r.audio_path === "string" ? r.audio_path : null,
+    error: typeof r.error === "string" ? r.error : null,
+    computeBackend:
+      typeof r.compute_backend === "string" ? r.compute_backend : null,
+    deviceName: typeof r.device_name === "string" ? r.device_name : null,
+    wordCount: typeof r.word_count === "number" ? r.word_count : 0,
+    durationSeconds:
+      typeof r.duration_seconds === "number" ? r.duration_seconds : null,
+  }
+}
+
+export async function fetchJobs(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<HelperJob[] | null> {
+  try {
+    const res = await fetch(`${baseUrl}/jobs`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const jobs = (body as Record<string, unknown>).jobs
+    if (!Array.isArray(jobs)) return null
+    return jobs.map(parseJob).filter((j): j is HelperJob => j !== null)
+  } catch {
+    return null
+  }
+}
+
+export async function createHelperJob(input: {
+  text: string
+  voiceId: string
+  engineVoiceId: string
+  modelId: string
+}): Promise<{ ok: true; job: HelperJob } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${HELPER_BASE_URL}/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: input.text,
+        voice_id: input.voiceId,
+        engine_voice_id: input.engineVoiceId,
+        model_id: input.modelId,
+      }),
+    })
+    if (!res.ok) {
+      return { ok: false, error: (await res.text()) || `job failed (${res.status})` }
+    }
+    const job = parseJob(await res.json())
+    if (!job) return { ok: false, error: "invalid job response" }
+    return { ok: true, job }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "job failed",
+    }
+  }
+}
+
+/** Browser URL for a succeeded job's WAV (helper FileResponse). */
+export function helperJobAudioUrl(
+  jobId: string,
+  baseUrl: string = HELPER_BASE_URL
+): string {
+  return `${baseUrl}/jobs/${encodeURIComponent(jobId)}/audio`
+}
+
+export type HelperProcessedItem = {
+  id: string
+  text: string
+  voiceId: string
+  modelId: string
+  audioPath: string
+  finishedAt: string | null
+  wordCount: number
+  durationSeconds: number | null
+  computeBackend: string | null
+  deviceName: string | null
+}
+
+function parseProcessed(raw: unknown): HelperProcessedItem | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.id !== "string") return null
+  if (typeof r.audio_path !== "string" || !r.audio_path) return null
+  return {
+    id: r.id,
+    text: typeof r.text === "string" ? r.text : "",
+    voiceId: typeof r.voice_id === "string" ? r.voice_id : "",
+    modelId: typeof r.model_id === "string" ? r.model_id : "",
+    audioPath: r.audio_path,
+    finishedAt: typeof r.finished_at === "string" ? r.finished_at : null,
+    wordCount: typeof r.word_count === "number" ? r.word_count : 0,
+    durationSeconds:
+      typeof r.duration_seconds === "number" ? r.duration_seconds : null,
+    computeBackend:
+      typeof r.compute_backend === "string" ? r.compute_backend : null,
+    deviceName: typeof r.device_name === "string" ? r.device_name : null,
+  }
+}
+
+export async function fetchProcessed(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal,
+  limit: number = 20
+): Promise<HelperProcessedItem[] | null> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/processed?limit=${encodeURIComponent(String(limit))}`,
+      { method: "GET", cache: "no-store", signal }
+    )
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const items = (body as Record<string, unknown>).items
+    if (!Array.isArray(items)) return null
+    return items
+      .map(parseProcessed)
+      .filter((i): i is HelperProcessedItem => i !== null)
+  } catch {
+    return null
+  }
+}
+
+/** Browser URL for a persisted processed WAV. */
+export function helperProcessedAudioUrl(
+  runId: string,
+  baseUrl: string = HELPER_BASE_URL
+): string {
+  return `${baseUrl}/processed/${encodeURIComponent(runId)}/audio`
+}
+
+export async function stopHelperJob(
+  jobId: string
+): Promise<{ ok: true; job: HelperJob } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${HELPER_BASE_URL}/jobs/${encodeURIComponent(jobId)}/stop`,
+      { method: "POST" }
+    )
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: (await res.text()) || `stop failed (${res.status})`,
+      }
+    }
+    const job = parseJob(await res.json())
+    if (!job) return { ok: false, error: "invalid stop response" }
+    return { ok: true, job }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "stop failed",
+    }
+  }
+}
+
+export function formatDeviceLabel(snapshot: HardwareSnapshot | null): string {
+  if (!snapshot) return "Device unknown"
+  const backend = snapshot.computeBackend
+  if (backend === "cpu") return "CPU"
+  if (backend === "cuda") return `GPU · NVIDIA · ${snapshot.deviceName}`
+  if (backend === "rocm") return `GPU · AMD · ${snapshot.deviceName}`
+  if (backend === "mps") return `GPU · Apple · ${snapshot.deviceName}`
+  return snapshot.deviceName
+}
+
 /** Prefer the archive that matches this browser's OS. */
 export function preferredHelperDownload(): HelperDownload {
   const all = helperDownloads()
