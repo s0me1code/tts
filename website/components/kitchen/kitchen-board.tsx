@@ -2,7 +2,12 @@
 
 import * as React from "react"
 
+import { SourceEditorAside } from "@/components/browse/source-editor-aside"
+import { useSetInsetAside } from "@/components/inset-aside"
+import { KitchenAddChooserAside } from "@/components/kitchen/kitchen-add-chooser-aside"
+import { SavedPickAside } from "@/components/kitchen/saved-pick-aside"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import type { VoiceCard, VoiceInstallInfo } from "@/db/voice-types"
@@ -14,6 +19,7 @@ import {
   fetchProcessed,
   formatDeviceLabel,
   formatModelSize,
+  helperFetchChapter,
   helperProcessedAudioUrl,
   installHelperModel,
   setHelperForceCpu,
@@ -22,7 +28,29 @@ import {
   type HelperJob,
   type HelperProcessedItem,
 } from "@/lib/helper"
+import {
+  loadKitchenSession,
+  saveKitchenSession,
+  type KitchenSourceMode,
+} from "@/lib/kitchen-session"
+import {
+  bumpSavedPickChapter,
+  listSavedPicksWithSites,
+  listSources,
+  loadSavedPicks,
+  loadUserSources,
+  saveSavedPicks,
+  saveUserSources,
+  type ContentSource,
+  type SavedPick,
+} from "@/lib/sources"
 import { cn } from "@/lib/utils"
+
+type AsideMode =
+  | { kind: "chooser" }
+  | { kind: "pick"; sourceId: string }
+  | { kind: "new-source" }
+  | null
 
 export function KitchenBoard({
   voices,
@@ -32,6 +60,7 @@ export function KitchenBoard({
   installByVoiceId: Record<string, VoiceInstallInfo>
 }) {
   const { state } = useHelperStatus()
+  const setAside = useSetInsetAside()
   const [installedModelIds, setInstalledModelIds] = React.useState<Set<string>>(
     () => new Set()
   )
@@ -39,13 +68,25 @@ export function KitchenBoard({
   const [selectedVoiceId, setSelectedVoiceId] = React.useState<string | null>(
     null
   )
+  const [sourceMode, setSourceMode] =
+    React.useState<KitchenSourceMode>("paste")
   const [text, setText] = React.useState("")
+  const [userSources, setUserSources] = React.useState<ContentSource[]>([])
+  const [savedPicks, setSavedPicks] = React.useState<SavedPick[]>([])
+  const [hydrated, setHydrated] = React.useState(false)
+  const [selectedPickId, setSelectedPickId] = React.useState<string | null>(null)
+  const [fromOpen, setFromOpen] = React.useState(false)
+  const [fromFilter, setFromFilter] = React.useState("")
+  const [chapterFrom, setChapterFrom] = React.useState(1)
+  const [chapterTo, setChapterTo] = React.useState(1)
+  const [asideMode, setAsideMode] = React.useState<AsideMode>(null)
   const [submitError, setSubmitError] = React.useState<string | null>(null)
   const [jobs, setJobs] = React.useState<HelperJob[]>([])
   const [processed, setProcessed] = React.useState<HelperProcessedItem[]>([])
   const [playingId, setPlayingId] = React.useState<string | null>(null)
   const [hardware, setHardware] = React.useState<HardwareSnapshot | null>(null)
   const [installing, setInstalling] = React.useState(false)
+  const [batching, setBatching] = React.useState(false)
 
   const selectedVoice =
     voices.find((v) => v.id === selectedVoiceId) ?? null
@@ -56,10 +97,184 @@ export function KitchenBoard({
     ? installedModelIds.has(selectedVoice.modelId)
     : false
 
+  const sources = React.useMemo(
+    () => listSources(userSources),
+    [userSources]
+  )
+  const picksWithSites = React.useMemo(
+    () => listSavedPicksWithSites(savedPicks, sources),
+    [savedPicks, sources]
+  )
+  const selectedPick =
+    picksWithSites.find((p) => p.id === selectedPickId) ?? null
+  const selectedPickSite = selectedPick
+    ? (sources.find((s) => s.id === selectedPick.sourceId) ?? null)
+    : null
+
+  const filteredPicks = React.useMemo(() => {
+    const q = fromFilter.trim().toLowerCase()
+    if (!q) return picksWithSites
+    return picksWithSites.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.siteName.toLowerCase().includes(q) ||
+        p.novelKey.toLowerCase().includes(q)
+    )
+  }, [fromFilter, picksWithSites])
+
   const usableVoices = React.useMemo(() => {
     if (modelsLoading) return voices
     return voices.filter((v) => installedModelIds.has(v.modelId))
   }, [voices, installedModelIds, modelsLoading])
+
+  React.useEffect(() => {
+    const session = loadKitchenSession()
+    const picks = loadSavedPicks()
+    setUserSources(loadUserSources())
+    setSavedPicks(picks)
+    setSourceMode(session.sourceMode)
+
+    const voiceOk =
+      session.selectedVoiceId != null &&
+      voices.some((v) => v.id === session.selectedVoiceId)
+    setSelectedVoiceId(voiceOk ? session.selectedVoiceId : null)
+
+    const pickOk =
+      session.selectedPickId != null &&
+      picks.some((p) => p.id === session.selectedPickId)
+    setSelectedPickId(pickOk ? session.selectedPickId : null)
+
+    setHydrated(true)
+    // Resume once on mount; later changes persist via saveKitchenSession.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount hydrate
+  }, [])
+
+  // Drop a restored voice if the catalog no longer contains it.
+  React.useEffect(() => {
+    if (!hydrated || !selectedVoiceId) return
+    if (!voices.some((v) => v.id === selectedVoiceId)) {
+      setSelectedVoiceId(null)
+    }
+  }, [hydrated, voices, selectedVoiceId])
+
+  // Drop a restored pick if the user removed it.
+  React.useEffect(() => {
+    if (!hydrated || !selectedPickId) return
+    if (!savedPicks.some((p) => p.id === selectedPickId)) {
+      setSelectedPickId(null)
+    }
+  }, [hydrated, savedPicks, selectedPickId])
+
+  React.useEffect(() => {
+    if (!hydrated) return
+    saveKitchenSession({
+      selectedVoiceId,
+      sourceMode,
+      selectedPickId,
+    })
+  }, [hydrated, selectedVoiceId, sourceMode, selectedPickId])
+
+  React.useEffect(() => {
+    if (!selectedPick) return
+    const next = Math.max(1, selectedPick.lastChapter + 1)
+    setChapterFrom(next)
+    setChapterTo(next)
+  }, [selectedPick?.id, selectedPick?.lastChapter])
+
+  const persistPicks = React.useCallback(
+    (updater: (prev: SavedPick[]) => SavedPick[]) => {
+      setSavedPicks((prev) => {
+        const next = updater(prev)
+        saveSavedPicks(next)
+        return next
+      })
+    },
+    []
+  )
+
+  const persistSources = React.useCallback(
+    (updater: (prev: ContentSource[]) => ContentSource[]) => {
+      setUserSources((prev) => {
+        const next = updater(prev)
+        saveUserSources(next)
+        return next
+      })
+    },
+    []
+  )
+
+  const pickSiteForAside = React.useMemo(() => {
+    if (asideMode?.kind !== "pick") return null
+    return sources.find((s) => s.id === asideMode.sourceId) ?? null
+  }, [asideMode, sources])
+
+  React.useEffect(() => {
+    if (!asideMode) {
+      setAside(null)
+      return
+    }
+
+    if (asideMode.kind === "chooser") {
+      setAside(
+        <KitchenAddChooserAside
+          sites={sources}
+          onClose={() => setAsideMode(null)}
+          onChoosePick={(site) => setAsideMode({ kind: "pick", sourceId: site.id })}
+          onChooseNewSource={() => setAsideMode({ kind: "new-source" })}
+        />
+      )
+      return () => setAside(null)
+    }
+
+    if (asideMode.kind === "pick") {
+      if (!pickSiteForAside) {
+        setAside(null)
+        return
+      }
+      setAside(
+        <SavedPickAside
+          key={pickSiteForAside.id}
+          site={pickSiteForAside}
+          onClose={() => setAsideMode(null)}
+          onSaved={(pick) => {
+            persistPicks((prev) => [...prev.filter((p) => p.id !== pick.id), pick])
+            setSelectedPickId(pick.id)
+            setSourceMode("source")
+            setAsideMode(null)
+            setFromOpen(false)
+          }}
+        />
+      )
+      return () => setAside(null)
+    }
+
+    if (asideMode.kind === "new-source") {
+      setAside(
+        <SourceEditorAside
+          key="kitchen-add-source"
+          editing={null}
+          onClose={() => setAsideMode(null)}
+          onSave={(source) => {
+            persistSources((prev) => [
+              ...prev.filter((s) => s.id !== source.id),
+              source,
+            ])
+            setAsideMode(null)
+          }}
+        />
+      )
+      return () => setAside(null)
+    }
+
+    return () => setAside(null)
+  }, [
+    asideMode,
+    sources,
+    pickSiteForAside,
+    persistPicks,
+    persistSources,
+    setAside,
+  ])
 
   React.useEffect(() => {
     let cancelled = false
@@ -92,6 +307,29 @@ export function KitchenBoard({
       setJobs(jobList ?? [])
       setProcessed(processedList ?? [])
       setModelsLoading(false)
+
+      // Bump Saved pick progress from succeeded tagged runs.
+      if (processedList?.length) {
+        setSavedPicks((prev) => {
+          let changed = false
+          let next = prev
+          for (const item of processedList) {
+            if (!item.savedPickId || item.chapter == null) continue
+            const idx = next.findIndex((p) => p.id === item.savedPickId)
+            if (idx < 0) continue
+            const bumped = bumpSavedPickChapter(next[idx]!, item.chapter)
+            if (bumped.lastChapter === next[idx]!.lastChapter) continue
+            if (!changed) {
+              next = [...next]
+              changed = true
+            }
+            next[idx] = bumped
+          }
+          if (!changed) return prev
+          saveSavedPicks(next)
+          return next
+        })
+      }
     }
 
     void refresh()
@@ -115,35 +353,95 @@ export function KitchenBoard({
     }
   }
 
-  async function onSubmit() {
+  function voiceReadyError(): string | null {
+    if (!selectedVoice) return "Select a voice first."
+    if (!modelInstalled) return "Install the voice model before processing."
+    if (state !== "connected") return "Connect the local helper to process text."
+    return null
+  }
+
+  async function onSubmitPaste() {
     setSubmitError(null)
-    if (!selectedVoice) {
-      setSubmitError("Select a voice first.")
+    const ready = voiceReadyError()
+    if (ready) {
+      setSubmitError(ready)
       return
     }
     if (!text.trim()) {
       setSubmitError("Paste some text to process.")
       return
     }
-    if (!modelInstalled) {
-      setSubmitError("Install the voice model before processing.")
-      return
-    }
-    if (state !== "connected") {
-      setSubmitError("Connect the local helper to process text.")
-      return
-    }
     const result = await createHelperJob({
       text: text.trim(),
-      voiceId: selectedVoice.id,
-      engineVoiceId: selectedVoice.engineVoiceId,
-      modelId: selectedVoice.modelId,
+      voiceId: selectedVoice!.id,
+      engineVoiceId: selectedVoice!.engineVoiceId,
+      modelId: selectedVoice!.modelId,
     })
     if (!result.ok) {
       setSubmitError(result.error)
       return
     }
     setJobs((prev) => [result.job, ...prev.filter((j) => j.id !== result.job.id)])
+  }
+
+  async function onSubmitChapters() {
+    setSubmitError(null)
+    const ready = voiceReadyError()
+    if (ready) {
+      setSubmitError(ready)
+      return
+    }
+    if (!selectedPick || !selectedPickSite) {
+      setSubmitError("Choose a Saved pick first.")
+      return
+    }
+    if (
+      selectedPickSite.adapter.family !== "api" &&
+      selectedPickSite.adapter.family !== "scrape"
+    ) {
+      setSubmitError("This site cannot fetch chapters.")
+      return
+    }
+    const from = Math.trunc(chapterFrom)
+    const to = Math.trunc(chapterTo)
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from < 1 || to < from) {
+      setSubmitError("Chapter range must satisfy 1 ≤ from ≤ to.")
+      return
+    }
+
+    setBatching(true)
+    try {
+      for (let n = from; n <= to; n++) {
+        const chapter = await helperFetchChapter({
+          adapter: selectedPickSite.adapter as unknown as Record<string, unknown>,
+          novelKey: selectedPick.novelKey,
+          chapter: n,
+        })
+        if (!chapter.ok) {
+          setSubmitError(`Chapter ${n}: ${chapter.error}`)
+          return
+        }
+        const result = await createHelperJob({
+          text: chapter.text,
+          voiceId: selectedVoice!.id,
+          engineVoiceId: selectedVoice!.engineVoiceId,
+          modelId: selectedVoice!.modelId,
+          sourceId: selectedPick.sourceId,
+          savedPickId: selectedPick.id,
+          chapter: n,
+        })
+        if (!result.ok) {
+          setSubmitError(`Chapter ${n}: ${result.error}`)
+          return
+        }
+        setJobs((prev) => [
+          result.job,
+          ...prev.filter((j) => j.id !== result.job.id),
+        ])
+      }
+    } finally {
+      setBatching(false)
+    }
   }
 
   async function onToggleForceCpu() {
@@ -264,6 +562,36 @@ export function KitchenBoard({
             {formatDeviceLabel(hardware)}
           </p>
         </div>
+
+        <div
+          className="flex flex-wrap gap-2"
+          data-testid="kitchen-source-mode"
+          role="group"
+          aria-label="Source mode"
+        >
+          {(
+            [
+              ["paste", "Paste"],
+              ["source", "Source"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              data-testid={`kitchen-mode-${value}`}
+              onClick={() => setSourceMode(value)}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-sm ring-1 transition-colors",
+                sourceMode === value
+                  ? "bg-primary text-primary-foreground ring-primary"
+                  : "bg-muted/60 text-foreground/80 ring-transparent hover:bg-muted"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         {hardware?.warnings?.length ? (
           <div
             className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive"
@@ -274,24 +602,163 @@ export function KitchenBoard({
             ))}
           </div>
         ) : null}
-        <Label htmlFor="kitchen-text" className="sr-only">
-          Text to process
-        </Label>
-        <textarea
-          id="kitchen-text"
-          data-testid="kitchen-text"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Paste text to synthesize…"
-          className="min-h-48 flex-1 resize-none rounded-lg border border-border bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
+
+        {sourceMode === "paste" ? (
+          <>
+            <Label htmlFor="kitchen-text" className="sr-only">
+              Text to process
+            </Label>
+            <textarea
+              id="kitchen-text"
+              data-testid="kitchen-text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Paste text to synthesize…"
+              className="min-h-48 flex-1 resize-none rounded-lg border border-border bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div className="relative" data-testid="kitchen-from">
+              <Label className="mb-1.5 block text-xs text-muted-foreground">
+                From
+              </Label>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full justify-between font-normal"
+                data-testid="kitchen-from-trigger"
+                disabled={!hydrated}
+                onClick={() => setFromOpen((o) => !o)}
+              >
+                <span className="truncate">
+                  {selectedPick
+                    ? `${selectedPick.title} · ${selectedPick.siteName}`
+                    : "Choose a Saved pick…"}
+                </span>
+                <span className="text-muted-foreground">▾</span>
+              </Button>
+              {fromOpen ? (
+                <div
+                  className="absolute z-20 mt-1 w-full rounded-lg border border-border bg-background p-2 shadow-md"
+                  data-testid="kitchen-from-menu"
+                >
+                  <Input
+                    value={fromFilter}
+                    onChange={(e) => setFromFilter(e.target.value)}
+                    placeholder="Search picks…"
+                    aria-label="Filter saved picks"
+                    data-testid="kitchen-from-filter"
+                    className="mb-2"
+                  />
+                  <div className="max-h-48 space-y-0.5 overflow-y-auto">
+                    {filteredPicks.map((pick) => (
+                      <button
+                        key={pick.id}
+                        type="button"
+                        data-testid={`kitchen-from-pick-${pick.id}`}
+                        onClick={() => {
+                          setSelectedPickId(pick.id)
+                          setFromOpen(false)
+                          setFromFilter("")
+                        }}
+                        className={cn(
+                          "flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted",
+                          selectedPickId === pick.id && "bg-muted"
+                        )}
+                      >
+                        <span className="font-medium">{pick.title}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {pick.siteName} · {pick.lastChapter} ch done
+                        </span>
+                      </button>
+                    ))}
+                    {filteredPicks.length === 0 ? (
+                      <p className="px-2 py-2 text-xs text-muted-foreground">
+                        No Saved picks yet.
+                      </p>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="kitchen-from-add-new"
+                    onClick={() => {
+                      setFromOpen(false)
+                      setAsideMode({ kind: "chooser" })
+                    }}
+                    className="mt-1 w-full rounded-md border border-dashed border-border px-2 py-2 text-left text-sm font-medium hover:bg-muted"
+                  >
+                    + add new
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            {selectedPick ? (
+              <div
+                className="rounded-lg border border-border bg-muted/30 p-3"
+                data-testid="kitchen-pick-progress"
+              >
+                <p className="text-sm font-medium text-foreground">
+                  {selectedPick.title}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {selectedPick.siteName} · {selectedPick.lastChapter} chapters
+                  done
+                </p>
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <div className="grid gap-1">
+                    <Label htmlFor="kitchen-chapter-from" className="text-xs">
+                      From
+                    </Label>
+                    <Input
+                      id="kitchen-chapter-from"
+                      data-testid="kitchen-chapter-from"
+                      type="number"
+                      min={1}
+                      value={chapterFrom}
+                      onChange={(e) =>
+                        setChapterFrom(Number(e.target.value) || 1)
+                      }
+                      className="w-24"
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label htmlFor="kitchen-chapter-to" className="text-xs">
+                      To
+                    </Label>
+                    <Input
+                      id="kitchen-chapter-to"
+                      data-testid="kitchen-chapter-to"
+                      type="number"
+                      min={1}
+                      value={chapterTo}
+                      onChange={(e) =>
+                        setChapterTo(Number(e.target.value) || 1)
+                      }
+                      className="w-24"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="flex-1 text-sm text-muted-foreground">
+                Pick a Saved novel or add a new one to process chapters x–y.
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             data-testid="kitchen-process"
-            onClick={() => void onSubmit()}
+            disabled={batching}
+            onClick={() =>
+              void (sourceMode === "paste" ? onSubmitPaste() : onSubmitChapters())
+            }
           >
-            Process
+            {batching ? "Fetching…" : "Process"}
           </Button>
           <Button
             type="button"
@@ -376,6 +843,7 @@ export function KitchenBoard({
                   >
                     <span className="font-medium text-foreground">
                       {voiceName ?? "Processed"}
+                      {item.chapter != null ? ` · ch ${item.chapter}` : ""}
                     </span>
                     <span className="line-clamp-2 text-xs text-muted-foreground">
                       {item.text}
@@ -401,7 +869,10 @@ export function KitchenBoard({
                 className="rounded-lg border border-border p-3 text-sm"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium capitalize">{job.status}</span>
+                  <span className="font-medium capitalize">
+                    {job.status}
+                    {job.chapter != null ? ` · ch ${job.chapter}` : ""}
+                  </span>
                   {job.status === "waiting" || job.status === "running" ? (
                     <Button
                       type="button"

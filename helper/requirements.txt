@@ -8,5 +8,7 @@ kokoro>=0.9.4
 soundfile
 numpy
 misaki[en]
+# Browser TLS impersonation for Cloudflare-fronted novel sources.
+curl_cffi>=0.7.0
 # Do NOT pin torch here — CUDA vs ROCm vs CPU wheels differ by GPU vendor.
 # After creating the venv: ./scripts/ensure-torch.sh

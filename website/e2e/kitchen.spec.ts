@@ -16,13 +16,36 @@ test.describe("Kitchen processing", () => {
     await expect(page.getByTestId("kitchen-device")).toBeVisible()
   })
 
+  test("Paste/Source toggle and From add-new chooser", async ({ page }) => {
+    await page.goto("/kitchen")
+    await expect(page.getByTestId("kitchen-source-mode")).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByTestId("kitchen-mode-paste")).toBeVisible()
+    await expect(page.getByTestId("kitchen-mode-source")).toBeVisible()
+    await expect(page.getByTestId("kitchen-text")).toBeVisible()
+
+    await page.getByTestId("kitchen-mode-source").click()
+    await expect(page.getByTestId("kitchen-from")).toBeVisible()
+    await page.getByTestId("kitchen-from-trigger").click()
+    await expect(page.getByTestId("kitchen-from-menu")).toBeVisible()
+    await page.getByTestId("kitchen-from-add-new").click()
+    await expect(page.getByTestId("kitchen-add-chooser-aside")).toBeVisible()
+    await expect(page.getByTestId("kitchen-add-pick-novel-archive")).toBeVisible()
+    await expect(page.getByTestId("kitchen-add-pick-novel-phoenix")).toBeVisible()
+    await expect(page.getByTestId("kitchen-add-new-source")).toBeVisible()
+  })
+
   test("submitting without a voice shows an error", async ({ page }) => {
     await page.goto("/kitchen")
     await expect(page.getByTestId("kitchen-text")).toBeVisible({
       timeout: 60_000,
     })
     await page.getByTestId("kitchen-text").fill("Hello kitchen.")
-    await page.getByTestId("kitchen-source").getByRole("button", { name: "Process" }).click()
+    await page
+      .getByTestId("kitchen-source")
+      .getByRole("button", { name: "Process" })
+      .click()
     await expect(page.getByTestId("kitchen-error")).toContainText(/voice/i)
   })
 })

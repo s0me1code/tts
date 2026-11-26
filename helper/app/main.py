@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.content import ContentError, fetch_chapter, search_novels
+from app.content.http import HttpError
 from app.engines.kokoro import UnknownVoiceError, synthesize
 from app.hardware import hardware_snapshot, set_force_cpu
 from app.jobs import JobValidationError, enqueue_job, get_job, list_jobs, stop_job
@@ -58,6 +60,21 @@ class JobBody(BaseModel):
     voice_id: str = Field(min_length=1)
     engine_voice_id: str = Field(min_length=1)
     model_id: str = Field(min_length=1)
+    source_id: str | None = None
+    saved_pick_id: str | None = None
+    chapter: int | None = None
+
+
+class ContentSearchBody(BaseModel):
+    adapter: dict
+    query: str = Field(min_length=1)
+    page: int = 1
+
+
+class ContentChapterBody(BaseModel):
+    adapter: dict
+    novelKey: str = Field(min_length=1)
+    chapter: int = Field(ge=1)
 
 
 @app.get("/health")
@@ -122,6 +139,33 @@ def jobs_list() -> dict:
     return {"jobs": list_jobs()}
 
 
+@app.post("/content/search")
+def content_search(body: ContentSearchBody) -> dict:
+    try:
+        results = search_novels(body.adapter, body.query, body.page)
+    except ContentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HttpError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"results": results}
+
+
+@app.post("/content/chapter")
+def content_chapter(body: ContentChapterBody) -> dict:
+    try:
+        return fetch_chapter(body.adapter, body.novelKey, body.chapter)
+    except ContentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HttpError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/jobs")
 def jobs_create(body: JobBody) -> dict:
     try:
@@ -130,6 +174,9 @@ def jobs_create(body: JobBody) -> dict:
             voice_id=body.voice_id,
             engine_voice_id=body.engine_voice_id,
             model_id=body.model_id,
+            source_id=body.source_id,
+            saved_pick_id=body.saved_pick_id,
+            chapter=body.chapter,
         )
     except JobValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -19,7 +19,7 @@ export const BUILTIN_SOURCES: ContentSource[] = [
     supportsChapterRange: true,
     adapter: {
       family: "api",
-      baseUrl: "https://novelarchive.cc",
+      baseUrl: "https://novelarchive.st",
       ...ARCHIVE_API_PATHS,
     },
   },

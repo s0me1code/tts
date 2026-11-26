@@ -77,6 +77,22 @@ export type ContentSource = {
   adapter: SourceAdapterConfig
 }
 
+/**
+ * A novel the user saved under a site source (Kitchen From + Sources children).
+ * Not a ContentSource — site adapters stay separate.
+ */
+export type SavedPick = {
+  id: string
+  /** Parent ContentSource.id (api or scrape). */
+  sourceId: string
+  title: string
+  /** API novel id or scrape slug. */
+  novelKey: string
+  /** Highest successfully processed chapter; 0 if none. */
+  lastChapter: number
+  createdAt: string
+}
+
 /** Fields the Add Source form collects (api | scrape only). */
 export type NewSourceInput = {
   name: string

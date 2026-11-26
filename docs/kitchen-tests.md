@@ -2,7 +2,7 @@
 
 Each row is a behavior the Kitchen must pass under TDD. Real helper, real installed Kokoro when required, real synthesize. No mocks.
 
-**Kitchen purpose:** try processing free text with a chosen voice (dev / smoke surface before full Queue + sources). Layout: Voices | Source | Queue (Player → Latest → Queue).
+**Kitchen purpose:** process content with a chosen voice. Source pane supports **Paste** (free text) and **Source** (Saved pick → chapters x–y via helper fetch). Layout: Voices | Source | Queue (Player → Latest → Queue).
 
 **Device rule:** the helper detects what this machine can run, reports it, and picks a default. The website shows whether the job will use **GPU** or **CPU** (and which vendor when known). Users may override to CPU. Auto preference: GPU if usable, else CPU.
 
@@ -54,6 +54,10 @@ ProcessingRun:
 | 2 | Voices pane lists installed-model voices only (Kokoro speakers require `kokoro-82m` installed). | `website/components/kitchen/kitchen-board.tsx` | Written |
 | 3 | Choosing a voice whose model is missing prompts install (same rule as Browse Voices). | `kitchen-board.tsx` | Written |
 | 4 | Source pane accepts free-text paste and can submit it for processing. | `kitchen-board.tsx`; e2e | Written |
+| 4b | Source pane toggles Paste \| Source; Source mode shows From (Saved picks) and + add new chooser. | `kitchen-board.tsx`; e2e | Written |
+| 4c | + add new aside offers New {Site} pick per api/scrape source and New Source. | `kitchen-add-chooser-aside.tsx` | Written |
+| 4d | New site pick: helper search → save Saved pick → chapter from/to Process enqueues one job per chapter with metadata. | `saved-pick-aside.tsx`; helper `/content/*` | Written |
+| 4e | Saved pick progress shows chapters done; from defaults to lastChapter+1. | `kitchen-board.tsx`; `SavedPick.lastChapter` | Written |
 | 5 | Submitting text without a selected voice fails with a clear error. | `website/e2e/kitchen.spec.ts` | Written |
 | 6 | Submitting text with a selected voice and installed model enqueues a job and shows it in Queue. | `helper/tests/test_jobs.py`; kitchen UI | Written |
 | 7 | A running Kitchen job synthesizes real audio via the helper and writes under `audio/`. | `helper/tests/test_jobs.py` | Written |

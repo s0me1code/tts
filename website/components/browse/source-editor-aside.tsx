@@ -297,7 +297,7 @@ export function SourceEditorAside({
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder={
               family === "api"
-                ? "https://novelarchive.cc"
+                ? "https://novelarchive.st"
                 : "https://novelphoenix.com"
             }
             required

@@ -19,6 +19,13 @@ export {
   familySupportsChapterRange,
 } from "./paths"
 export type { ChapterBatchItem } from "./paths"
+export {
+  bumpSavedPickChapter,
+  createSavedPick,
+  listSavedPicksWithSites,
+  picksForSource,
+} from "./picks"
+export type { SavedPickWithSite } from "./picks"
 export { BUILTIN_SOURCES } from "./presets"
 export {
   familyLabel,
@@ -29,12 +36,18 @@ export {
   mergeSources,
   websiteOf,
 } from "./registry"
-export { loadUserSources, saveUserSources } from "./storage"
+export {
+  loadSavedPicks,
+  loadUserSources,
+  saveSavedPicks,
+  saveUserSources,
+} from "./storage"
 export type {
   ApiAdapterConfig,
   ContentSource,
   NewSourceInput,
   PasteAdapterConfig,
+  SavedPick,
   ScrapeAdapterConfig,
   SourceAdapterConfig,
   SourceFamily,

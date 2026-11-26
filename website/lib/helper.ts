@@ -344,6 +344,9 @@ export type HelperJob = {
   voiceId: string
   engineVoiceId: string
   modelId: string
+  sourceId: string | null
+  savedPickId: string | null
+  chapter: number | null
   status: string
   createdAt: string
   startedAt: string | null
@@ -366,6 +369,9 @@ function parseJob(raw: unknown): HelperJob | null {
     voiceId: typeof r.voice_id === "string" ? r.voice_id : "",
     engineVoiceId: typeof r.engine_voice_id === "string" ? r.engine_voice_id : "",
     modelId: typeof r.model_id === "string" ? r.model_id : "",
+    sourceId: typeof r.source_id === "string" ? r.source_id : null,
+    savedPickId: typeof r.saved_pick_id === "string" ? r.saved_pick_id : null,
+    chapter: typeof r.chapter === "number" ? r.chapter : null,
     status: r.status,
     createdAt: typeof r.created_at === "string" ? r.created_at : "",
     startedAt: typeof r.started_at === "string" ? r.started_at : null,
@@ -407,6 +413,9 @@ export async function createHelperJob(input: {
   voiceId: string
   engineVoiceId: string
   modelId: string
+  sourceId?: string | null
+  savedPickId?: string | null
+  chapter?: number | null
 }): Promise<{ ok: true; job: HelperJob } | { ok: false; error: string }> {
   try {
     const res = await fetch(`${HELPER_BASE_URL}/jobs`, {
@@ -417,6 +426,9 @@ export async function createHelperJob(input: {
         voice_id: input.voiceId,
         engine_voice_id: input.engineVoiceId,
         model_id: input.modelId,
+        source_id: input.sourceId ?? null,
+        saved_pick_id: input.savedPickId ?? null,
+        chapter: input.chapter ?? null,
       }),
     })
     if (!res.ok) {
@@ -429,6 +441,100 @@ export async function createHelperJob(input: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "job failed",
+    }
+  }
+}
+
+export type ContentSearchResult = {
+  novelKey: string
+  title: string
+}
+
+export async function helperSearchNovels(input: {
+  adapter: Record<string, unknown>
+  query: string
+  page?: number
+}): Promise<
+  { ok: true; results: ContentSearchResult[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${HELPER_BASE_URL}/content/search`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        adapter: input.adapter,
+        query: input.query,
+        page: input.page ?? 1,
+      }),
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: (await res.text()) || `search failed (${res.status})`,
+      }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "invalid search response" }
+    }
+    const raw = (body as Record<string, unknown>).results
+    if (!Array.isArray(raw)) return { ok: false, error: "invalid search response" }
+    const results: ContentSearchResult[] = []
+    for (const item of raw) {
+      if (typeof item !== "object" || item === null) continue
+      const r = item as Record<string, unknown>
+      if (typeof r.novelKey !== "string" || typeof r.title !== "string") continue
+      results.push({ novelKey: r.novelKey, title: r.title })
+    }
+    return { ok: true, results }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "search failed",
+    }
+  }
+}
+
+export async function helperFetchChapter(input: {
+  adapter: Record<string, unknown>
+  novelKey: string
+  chapter: number
+}): Promise<
+  { ok: true; text: string; title: string } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${HELPER_BASE_URL}/content/chapter`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        adapter: input.adapter,
+        novelKey: input.novelKey,
+        chapter: input.chapter,
+      }),
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: (await res.text()) || `chapter failed (${res.status})`,
+      }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "invalid chapter response" }
+    }
+    const r = body as Record<string, unknown>
+    if (typeof r.text !== "string" || !r.text.trim()) {
+      return { ok: false, error: "chapter response missing text" }
+    }
+    return {
+      ok: true,
+      text: r.text,
+      title: typeof r.title === "string" ? r.title : `Chapter ${input.chapter}`,
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "chapter failed",
     }
   }
 }
@@ -452,6 +558,9 @@ export type HelperProcessedItem = {
   durationSeconds: number | null
   computeBackend: string | null
   deviceName: string | null
+  sourceId: string | null
+  savedPickId: string | null
+  chapter: number | null
 }
 
 function parseProcessed(raw: unknown): HelperProcessedItem | null {
@@ -472,6 +581,9 @@ function parseProcessed(raw: unknown): HelperProcessedItem | null {
     computeBackend:
       typeof r.compute_backend === "string" ? r.compute_backend : null,
     deviceName: typeof r.device_name === "string" ? r.device_name : null,
+    sourceId: typeof r.source_id === "string" ? r.source_id : null,
+    savedPickId: typeof r.saved_pick_id === "string" ? r.saved_pick_id : null,
+    chapter: typeof r.chapter === "number" ? r.chapter : null,
   }
 }
 

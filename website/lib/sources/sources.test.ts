@@ -16,6 +16,12 @@ import {
 import { BUILTIN_SOURCES } from "./presets"
 import { expandChapterRange } from "./paths"
 import {
+  bumpSavedPickChapter,
+  createSavedPick,
+  listSavedPicksWithSites,
+  picksForSource,
+} from "./picks"
+import {
   isBuiltinOverridden,
   listSources,
   matchSourceForUrl,
@@ -132,7 +138,7 @@ describe("expandChapterRange batch (api + scrape)", () => {
     })
     expect(items.map((i) => i.chapter)).toEqual([2, 3, 4])
     expect(items[0]?.url).toBe(
-      "https://novelarchive.cc/api/novels/abc123/chapters/2"
+      "https://novelarchive.st/api/novels/abc123/chapters/2"
     )
   })
 
@@ -175,9 +181,49 @@ describe("matchSourceForUrl", () => {
 
   it("matches Novel Archive host", () => {
     const source = matchSourceForUrl(
-      "https://novelarchive.cc/reader?novel=abc&chapter=1",
+      "https://novelarchive.st/reader?novel=abc&chapter=1",
       sources
     )
     expect(source?.id).toBe("novel-archive")
+  })
+})
+
+describe("SavedPick", () => {
+  it("creates a pick under a site source", () => {
+    const pick = createSavedPick({
+      sourceId: "novel-phoenix",
+      title: "Shadow Slave",
+      novelKey: "shadow-slave",
+    })
+    expect(pick.sourceId).toBe("novel-phoenix")
+    expect(pick.novelKey).toBe("shadow-slave")
+    expect(pick.lastChapter).toBe(0)
+    expect(pick.id.startsWith("pick-")).toBe(true)
+  })
+
+  it("bumps lastChapter only forward", () => {
+    const pick = createSavedPick({
+      sourceId: "novel-archive",
+      title: "Test",
+      novelKey: "1",
+      lastChapter: 10,
+    })
+    expect(bumpSavedPickChapter(pick, 5).lastChapter).toBe(10)
+    expect(bumpSavedPickChapter(pick, 12).lastChapter).toBe(12)
+  })
+
+  it("lists picks with parent site names for Kitchen From", () => {
+    const sources = listSources([])
+    const pick = createSavedPick({
+      sourceId: "novel-phoenix",
+      title: "Shadow Slave",
+      novelKey: "shadow-slave",
+      lastChapter: 100,
+    })
+    const listed = listSavedPicksWithSites([pick], sources)
+    expect(listed).toHaveLength(1)
+    expect(listed[0]?.siteName).toBe("Novel Phoenix")
+    expect(picksForSource([pick], "novel-phoenix")).toHaveLength(1)
+    expect(picksForSource([pick], "novel-archive")).toHaveLength(0)
   })
 })

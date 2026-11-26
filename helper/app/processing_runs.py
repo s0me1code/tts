@@ -27,6 +27,9 @@ def insert_processing_run(
     run_id: str | None = None,
     text: str | None = None,
     audio_path: str | None = None,
+    source_id: str | None = None,
+    saved_pick_id: str | None = None,
+    chapter: int | None = None,
 ) -> dict[str, Any]:
     rid = run_id or str(uuid.uuid4())
     started = started_at or _now()
@@ -39,8 +42,8 @@ def insert_processing_run(
             INSERT INTO processing_runs (
                 id, voice_id, model_id, word_count, duration_seconds,
                 compute_backend, device_name, status, started_at, finished_at,
-                text, audio_path
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                text, audio_path, source_id, saved_pick_id, chapter
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rid,
@@ -55,6 +58,9 @@ def insert_processing_run(
                 finished,
                 text,
                 audio_path,
+                source_id,
+                saved_pick_id,
+                chapter,
             ),
         )
     return get_processing_run(rid)  # type: ignore[return-value]

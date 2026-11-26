@@ -56,6 +56,9 @@ def enqueue_job(
     voice_id: str,
     engine_voice_id: str,
     model_id: str,
+    source_id: str | None = None,
+    saved_pick_id: str | None = None,
+    chapter: int | None = None,
 ) -> dict[str, Any]:
     if not text.strip():
         raise JobValidationError("text is required")
@@ -65,6 +68,8 @@ def enqueue_job(
         raise JobValidationError("engine_voice_id is required")
     if not model_id.strip():
         raise JobValidationError("model_id is required")
+    if chapter is not None and int(chapter) < 1:
+        raise JobValidationError("chapter must be >= 1")
 
     job_id = str(uuid.uuid4())
     job = {
@@ -73,6 +78,9 @@ def enqueue_job(
         "voice_id": voice_id,
         "engine_voice_id": engine_voice_id,
         "model_id": model_id,
+        "source_id": source_id,
+        "saved_pick_id": saved_pick_id,
+        "chapter": int(chapter) if chapter is not None else None,
         "status": "waiting",
         "created_at": _now(),
         "started_at": None,
@@ -341,6 +349,9 @@ def _record_run(
         finished_at=job.get("finished_at") or _now(),
         text=str(job.get("text") or "") or None,
         audio_path=str(job["audio_path"]) if job.get("audio_path") else None,
+        source_id=str(job["source_id"]) if job.get("source_id") else None,
+        saved_pick_id=str(job["saved_pick_id"]) if job.get("saved_pick_id") else None,
+        chapter=int(job["chapter"]) if job.get("chapter") is not None else None,
     )
     job["processing_run_id"] = run["id"]
 

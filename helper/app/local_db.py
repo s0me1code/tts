@@ -61,6 +61,12 @@ def init_db() -> None:
             conn.execute("ALTER TABLE processing_runs ADD COLUMN text TEXT")
         if "audio_path" not in cols:
             conn.execute("ALTER TABLE processing_runs ADD COLUMN audio_path TEXT")
+        if "source_id" not in cols:
+            conn.execute("ALTER TABLE processing_runs ADD COLUMN source_id TEXT")
+        if "saved_pick_id" not in cols:
+            conn.execute("ALTER TABLE processing_runs ADD COLUMN saved_pick_id TEXT")
+        if "chapter" not in cols:
+            conn.execute("ALTER TABLE processing_runs ADD COLUMN chapter INTEGER")
         conn.commit()
 
 
