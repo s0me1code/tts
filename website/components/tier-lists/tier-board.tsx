@@ -58,6 +58,28 @@ function voiceMatches(
   return true
 }
 
+function VoiceChip({
+  voice,
+  className,
+  testId,
+  trailing,
+}: {
+  voice: VoiceCard
+  className?: string
+  testId?: string
+  trailing?: React.ReactNode
+}) {
+  return (
+    <div className={className} data-testid={testId}>
+      {trailing}
+      <p className={cn("font-medium text-foreground", trailing && "pr-5")}>
+        {voice.name}
+      </p>
+      <p className="text-xs text-muted-foreground">{voice.modelName}</p>
+    </div>
+  )
+}
+
 function BankCard({
   voice,
   disabled,
@@ -133,7 +155,11 @@ function RosterCard({
             onRemove()
           }}
         >
-          <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3.5" />
+          <HugeiconsIcon
+            icon={Cancel01Icon}
+            strokeWidth={2}
+            className="size-3.5"
+          />
         </button>
       ) : null}
       <p className="pr-5 font-medium text-foreground">{voice.name}</p>
@@ -210,6 +236,277 @@ function TierRow({
   )
 }
 
+/** SSR-safe shell: no dnd-kit hooks (avoids DndDescribedBy id mismatches). */
+function TierBoardStatic({
+  bankVoices,
+  board,
+  voicesById,
+  readOnly,
+  search,
+  genders,
+  onSearch,
+  onToggleGender,
+}: {
+  bankVoices: VoiceCard[]
+  board: TierBoard
+  voicesById: Record<string, VoiceCard>
+  readOnly: boolean
+  search: string
+  genders: Set<string>
+  onSearch: (value: string) => void
+  onToggleGender: (tag: string) => void
+}) {
+  return (
+    <div className="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+      <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border">
+        <div className="border-b border-border px-3 py-2">
+          <h2 className="font-heading text-base font-medium">Voice bank</h2>
+          <p className="text-xs text-muted-foreground">Drag voices onto tiers</p>
+          {!readOnly ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Input
+                value={search}
+                onChange={(event) => onSearch(event.target.value)}
+                placeholder="Search voices"
+                className="h-8"
+              />
+              {GENDER_TAGS.map((tag) => {
+                const selected = genders.has(tag)
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onToggleGender(tag)}
+                    className={cn(
+                      "rounded-md px-2 py-1 text-xs",
+                      selected
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    {tag}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
+        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2">
+          {bankVoices.map((voice) => (
+            <VoiceChip
+              key={voice.id}
+              voice={voice}
+              testId={`tier-bank-${voice.engineVoiceId}`}
+              className="rounded-lg border border-border bg-card px-2.5 py-2 text-sm shadow-sm"
+            />
+          ))}
+        </div>
+      </section>
+
+      <section className="flex min-h-0 flex-col gap-1.5 overflow-y-auto">
+        {TIER_LIST_TIERS.map((tier) => {
+          const ids = board[tier]
+          return (
+            <div
+              key={tier}
+              className="flex min-h-16 overflow-hidden rounded-lg border border-border"
+            >
+              <div
+                className={cn(
+                  "flex w-16 shrink-0 items-center justify-center text-lg font-bold",
+                  TIER_COLORS[tier],
+                  tier === "unranked" && "text-xs font-medium"
+                )}
+              >
+                {tierLabel(tier)}
+              </div>
+              <div className="flex flex-1 flex-wrap content-start gap-1.5 p-1.5">
+                {ids.length === 0 ? (
+                  <span className="self-center px-2 text-xs text-muted-foreground">
+                    {tier === "unranked"
+                      ? "Drop voices from the bank here"
+                      : "Empty"}
+                  </span>
+                ) : null}
+                {ids.map((id) => {
+                  const voice = voicesById[id]
+                  if (!voice) return null
+                  return (
+                    <VoiceChip
+                      key={id}
+                      voice={voice}
+                      testId={`tier-roster-${voice.engineVoiceId}`}
+                      className="relative w-40 rounded-lg border border-border bg-background px-2.5 py-2 text-sm shadow-sm"
+                    />
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </section>
+    </div>
+  )
+}
+
+function TierBoardDnD({
+  bankVoices,
+  board,
+  voicesById,
+  readOnly,
+  search,
+  genders,
+  onSearch,
+  onToggleGender,
+  onBoardChange,
+}: {
+  bankVoices: VoiceCard[]
+  board: TierBoard
+  voicesById: Record<string, VoiceCard>
+  readOnly: boolean
+  search: string
+  genders: Set<string>
+  onSearch: (value: string) => void
+  onToggleGender: (tag: string) => void
+  onBoardChange: (board: TierBoard) => void
+}) {
+  const [dragging, setDragging] = React.useState<DragSource | null>(null)
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+  )
+  const { setNodeRef: setBankRef, isOver: bankOver } = useDroppable({
+    id: "bank",
+    data: { zone: "bank" } satisfies DropTarget,
+    disabled: readOnly,
+  })
+
+  function onDragStart(event: DragStartEvent) {
+    const data = event.active.data.current as DragSource | undefined
+    if (data) setDragging(data)
+  }
+
+  function onDragEnd(event: DragEndEvent) {
+    setDragging(null)
+    if (readOnly) return
+    const source = event.active.data.current as DragSource | undefined
+    const over = event.over
+    if (!source || !over) return
+
+    let target = over.data.current as DropTarget | undefined
+    if (!target) {
+      const overId = String(over.id)
+      if (overId.startsWith("tier:")) {
+        target = {
+          zone: "tier",
+          tier: overId.slice(5) as TierListTier,
+        }
+      } else if (overId.startsWith("roster:")) {
+        target = { zone: "card", id: overId.slice(7) }
+      } else if (overId === "bank") {
+        target = { zone: "bank" }
+      }
+    }
+    if (!target) return
+
+    const action = resolveDrop(source, target, board)
+    if (!action) return
+    if (action.type === "unrank") {
+      onBoardChange(removeVoice(board, dragSourceId(source)))
+      return
+    }
+    onBoardChange(
+      moveVoice(board, dragSourceId(source), action.tier, action.index)
+    )
+  }
+
+  const dragVoice = dragging ? voicesById[dragSourceId(dragging)] : null
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+    >
+      <div className="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <section
+          ref={setBankRef}
+          className={cn(
+            "flex min-h-0 flex-col overflow-hidden rounded-xl border border-border",
+            bankOver && !readOnly && "ring-2 ring-destructive/40"
+          )}
+        >
+          <div className="border-b border-border px-3 py-2">
+            <h2 className="font-heading text-base font-medium">Voice bank</h2>
+            <p className="text-xs text-muted-foreground">
+              Drag voices onto tiers
+              {bankOver && !readOnly ? " · drop here to remove" : ""}
+            </p>
+            {!readOnly ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Input
+                  value={search}
+                  onChange={(event) => onSearch(event.target.value)}
+                  placeholder="Search voices"
+                  className="h-8"
+                />
+                {GENDER_TAGS.map((tag) => {
+                  const selected = genders.has(tag)
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onToggleGender(tag)}
+                      className={cn(
+                        "rounded-md px-2 py-1 text-xs",
+                        selected
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground"
+                      )}
+                    >
+                      {tag}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
+          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2">
+            {bankVoices.map((voice) => (
+              <BankCard key={voice.id} voice={voice} disabled={readOnly} />
+            ))}
+          </div>
+        </section>
+
+        <section className="flex min-h-0 flex-col gap-1.5 overflow-y-auto">
+          {TIER_LIST_TIERS.map((tier) => (
+            <TierRow
+              key={tier}
+              tier={tier}
+              board={board}
+              voicesById={voicesById}
+              readOnly={readOnly}
+              onRemove={(id) => onBoardChange(removeVoice(board, id))}
+            />
+          ))}
+        </section>
+      </div>
+      <DragOverlay dropAnimation={null}>
+        {dragVoice ? (
+          <div className="w-52 rounded-lg border border-border bg-card px-3 py-2 text-sm shadow-lg">
+            <p className="font-medium">{dragVoice.name}</p>
+            <p className="text-xs text-muted-foreground">
+              {dragVoice.modelName}
+            </p>
+          </div>
+        ) : null}
+      </DragOverlay>
+    </DndContext>
+  )
+}
+
 export function TierListEditor({
   voices,
   initialBoard,
@@ -245,9 +542,14 @@ export function TierListEditor({
   )
   const [search, setSearch] = React.useState("")
   const [genders, setGenders] = React.useState<Set<string>>(() => new Set())
-  const [dragging, setDragging] = React.useState<DragSource | null>(null)
   const [saving, setSaving] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  // Client-only dnd-kit mount: SSR and hydrate use the static board first.
+  const mounted = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  )
 
   const rankedIds = React.useMemo(() => {
     const set = new Set<string>()
@@ -266,53 +568,13 @@ export function TierListEditor({
     [voices, rankedIds, search, genders]
   )
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
-  )
-
-  const { setNodeRef: setBankRef, isOver: bankOver } = useDroppable({
-    id: "bank",
-    data: { zone: "bank" } satisfies DropTarget,
-    disabled: readOnlyMode,
-  })
-
-  function onDragStart(event: DragStartEvent) {
-    const data = event.active.data.current as DragSource | undefined
-    if (data) setDragging(data)
-  }
-
-  function onDragEnd(event: DragEndEvent) {
-    setDragging(null)
-    if (readOnlyMode) return
-    const source = event.active.data.current as DragSource | undefined
-    const over = event.over
-    if (!source || !over) return
-
-    let target = over.data.current as DropTarget | undefined
-    if (!target) {
-      const overId = String(over.id)
-      if (overId.startsWith("tier:")) {
-        target = {
-          zone: "tier",
-          tier: overId.slice(5) as TierListTier,
-        }
-      } else if (overId.startsWith("roster:")) {
-        target = { zone: "card", id: overId.slice(7) }
-      } else if (overId === "bank") {
-        target = { zone: "bank" }
-      }
-    }
-    if (!target) return
-
-    const action = resolveDrop(source, target, board)
-    if (!action) return
-    if (action.type === "unrank") {
-      setBoard((current) => removeVoice(current, dragSourceId(source)))
-      return
-    }
-    setBoard((current) =>
-      moveVoice(current, dragSourceId(source), action.tier, action.index)
-    )
+  function onToggleGender(tag: string) {
+    setGenders((prev) => {
+      const next = new Set(prev)
+      if (next.has(tag)) next.delete(tag)
+      else next.add(tag)
+      return next
+    })
   }
 
   async function save() {
@@ -328,7 +590,16 @@ export function TierListEditor({
     }
   }
 
-  const dragVoice = dragging ? voicesById[dragSourceId(dragging)] : null
+  const boardProps = {
+    bankVoices,
+    board,
+    voicesById,
+    readOnly: readOnlyMode,
+    search,
+    genders,
+    onSearch: setSearch,
+    onToggleGender,
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
@@ -369,100 +640,11 @@ export function TierListEditor({
         </div>
       ) : null}
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-      >
-        <div className="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-          <section
-            ref={setBankRef}
-            className={cn(
-              "flex min-h-0 flex-col overflow-hidden rounded-xl border border-border",
-              bankOver && !readOnlyMode && "ring-2 ring-destructive/40"
-            )}
-          >
-            <div className="border-b border-border px-3 py-2">
-              <h2 className="font-heading text-base font-medium">Voice bank</h2>
-              <p className="text-xs text-muted-foreground">
-                Drag voices onto tiers
-                {bankOver && !readOnlyMode ? " · drop here to remove" : ""}
-              </p>
-              {!readOnlyMode ? (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search voices"
-                    className="h-8"
-                  />
-                  {GENDER_TAGS.map((tag) => {
-                    const selected = genders.has(tag)
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() =>
-                          setGenders((prev) => {
-                            const next = new Set(prev)
-                            if (next.has(tag)) next.delete(tag)
-                            else next.add(tag)
-                            return next
-                          })
-                        }
-                        className={cn(
-                          "rounded-md px-2 py-1 text-xs",
-                          selected
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted text-muted-foreground"
-                        )}
-                      >
-                        {tag}
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : null}
-            </div>
-            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2">
-              {bankVoices.map((voice) => (
-                <BankCard
-                  key={voice.id}
-                  voice={voice}
-                  disabled={readOnlyMode}
-                />
-              ))}
-            </div>
-          </section>
-
-          <section className="flex min-h-0 flex-col gap-1.5 overflow-y-auto">
-            {TIER_LIST_TIERS.map((tier) => (
-              <TierRow
-                key={tier}
-                tier={tier}
-                board={board}
-                voicesById={voicesById}
-                readOnly={readOnlyMode}
-                onRemove={(id) =>
-                  setBoard((current) => removeVoice(current, id))
-                }
-              />
-            ))}
-          </section>
-        </div>
-        <DragOverlay dropAnimation={null}>
-          {dragVoice ? (
-            <div className="w-52 rounded-lg border border-border bg-card px-3 py-2 text-sm shadow-lg">
-              <p className="font-medium">{dragVoice.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {dragVoice.modelName}
-              </p>
-            </div>
-          ) : null}
-        </DragOverlay>
-      </DndContext>
+      {mounted ? (
+        <TierBoardDnD {...boardProps} onBoardChange={setBoard} />
+      ) : (
+        <TierBoardStatic {...boardProps} />
+      )}
     </div>
   )
 }

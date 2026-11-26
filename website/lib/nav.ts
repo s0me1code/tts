@@ -43,7 +43,6 @@ export const navGroups: NavGroup[] = [
       { title: "Browse Voices", url: "/" },
       { title: "Voice Collections", url: "/voices/collections" },
       { title: "Browse Tier Lists", url: "/voices/tier-lists" },
-      { title: "Create Tier List", url: "/voices/tier-lists/new" },
     ],
   },
   {

@@ -278,6 +278,7 @@ function VoiceCardView({
       <div className="absolute top-2 left-2 z-[2] flex gap-1">
         <AddToCollectionButton
           voiceId={voice.id}
+          testId={`add-to-collection-${voice.engineVoiceId}`}
           signedIn={signedIn}
           collections={collections}
           stopCardSelect
@@ -410,6 +411,7 @@ function VoiceInspector({
             <div className="flex shrink-0 gap-1">
               <AddToCollectionButton
                 voiceId={voice.id}
+                testId={`add-to-collection-inspector-${voice.engineVoiceId}`}
                 signedIn={signedIn}
                 collections={collections}
               />

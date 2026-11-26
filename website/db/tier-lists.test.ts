@@ -3,15 +3,16 @@ import { eq } from "drizzle-orm"
 import { resolve } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
+import { emptyTierBoard, moveVoice } from "../lib/tier-list"
 import { upsertAccountFromWorkos } from "./accounts"
 import { db } from "./index"
 import { accounts } from "./schema"
 import {
   createTierList,
   getTierListForViewer,
+  listPublicTierLists,
   updateTierList,
 } from "./tier-lists"
-import { emptyTierBoard, moveVoice } from "../lib/tier-list"
 import { listVoiceCards, seedKokoroCatalog } from "./voices"
 
 config({ path: resolve(import.meta.dirname, "../../.env") })
@@ -56,6 +57,7 @@ describe("tier lists against hosted Postgres", () => {
       visibility: "private",
       board,
     })
+    expect(created.visibility).toBe("private")
 
     const loaded = await getTierListForViewer(created.id, account.id)
     expect(loaded?.board.S).toEqual([first.id])
@@ -73,5 +75,78 @@ describe("tier lists against hosted Postgres", () => {
     const updated = await getTierListForViewer(created.id, null)
     expect(updated?.visibility).toBe("public")
     expect(updated?.board.A).toEqual([second.id])
+  })
+
+  it("hides private tier lists from other viewers", async () => {
+    const ownerId = `${prefix}-owner-private`
+    const otherId = `${prefix}-other-private`
+    ids.push(ownerId, otherId)
+
+    const owner = await upsertAccountFromWorkos({
+      workosUserId: ownerId,
+      email: "tier-owner-private@example.com",
+    })
+    const other = await upsertAccountFromWorkos({
+      workosUserId: otherId,
+      email: "tier-other-private@example.com",
+    })
+
+    const created = await createTierList({
+      accountId: owner.id,
+      name: "Secret ranks",
+      visibility: "private",
+    })
+
+    expect(await getTierListForViewer(created.id, owner.id)).toMatchObject({
+      name: "Secret ranks",
+      isOwner: true,
+    })
+    expect(await getTierListForViewer(created.id, other.id)).toBeNull()
+    expect(await getTierListForViewer(created.id, null)).toBeNull()
+
+    await updateTierList({
+      tierListId: created.id,
+      accountId: owner.id,
+      visibility: "public",
+    })
+
+    const asGuest = await getTierListForViewer(created.id, null)
+    expect(asGuest?.name).toBe("Secret ranks")
+    expect(asGuest?.isOwner).toBe(false)
+  })
+
+  it("lists public tier lists for other viewers", async () => {
+    const ownerId = `${prefix}-owner-public`
+    const otherId = `${prefix}-other-public`
+    ids.push(ownerId, otherId)
+
+    const owner = await upsertAccountFromWorkos({
+      workosUserId: ownerId,
+      email: "tier-owner-public@example.com",
+    })
+    const other = await upsertAccountFromWorkos({
+      workosUserId: otherId,
+      email: "tier-other-public@example.com",
+    })
+
+    const published = await createTierList({
+      accountId: owner.id,
+      name: "Shared ranks",
+      visibility: "public",
+    })
+    await createTierList({
+      accountId: owner.id,
+      name: "Still private ranks",
+      visibility: "private",
+    })
+
+    const forOther = await listPublicTierLists(other.id)
+    expect(forOther.some((item) => item.id === published.id)).toBe(true)
+    expect(forOther.some((item) => item.name === "Still private ranks")).toBe(
+      false
+    )
+
+    const forOwner = await listPublicTierLists(owner.id)
+    expect(forOwner.some((item) => item.id === published.id)).toBe(false)
   })
 })

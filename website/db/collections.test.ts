@@ -7,7 +7,9 @@ import { upsertAccountFromWorkos } from "./accounts"
 import {
   createCollection,
   deleteCollection,
+  getCollectionForViewer,
   listMineCollections,
+  listPublicCollections,
   setVoiceInCollection,
   updateCollection,
 } from "./collections"
@@ -80,8 +82,8 @@ describe("collections against hosted Postgres", () => {
     const collection = await createCollection({
       accountId: account.id,
       name: "Lightweight",
-      visibility: "public",
     })
+    expect(collection.visibility).toBe("private")
 
     await setVoiceInCollection({
       accountId: account.id,
@@ -93,7 +95,7 @@ describe("collections against hosted Postgres", () => {
     const mine = await listMineCollections(account.id)
     const custom = mine.find((item) => item.id === collection.id)
     expect(custom?.voiceCount).toBe(1)
-    expect(custom?.visibility).toBe("public")
+    expect(custom?.visibility).toBe("private")
 
     await setVoiceInCollection({
       accountId: account.id,
@@ -109,5 +111,75 @@ describe("collections against hosted Postgres", () => {
       collectionId: collection.id,
       accountId: account.id,
     })
+  })
+
+  it("hides private collections from other viewers", async () => {
+    const ownerId = `${prefix}-owner-private`
+    const otherId = `${prefix}-other-private`
+    ids.push(ownerId, otherId)
+
+    const owner = await upsertAccountFromWorkos({
+      workosUserId: ownerId,
+      email: "owner-private@example.com",
+    })
+    const other = await upsertAccountFromWorkos({
+      workosUserId: otherId,
+      email: "other-private@example.com",
+    })
+
+    const collection = await createCollection({
+      accountId: owner.id,
+      name: "Secret picks",
+      visibility: "private",
+    })
+
+    const asOwner = await getCollectionForViewer(collection.id, owner.id)
+    expect(asOwner?.name).toBe("Secret picks")
+
+    expect(await getCollectionForViewer(collection.id, other.id)).toBeNull()
+    expect(await getCollectionForViewer(collection.id, null)).toBeNull()
+
+    await updateCollection({
+      collectionId: collection.id,
+      accountId: owner.id,
+      visibility: "public",
+    })
+
+    const asGuest = await getCollectionForViewer(collection.id, null)
+    expect(asGuest?.name).toBe("Secret picks")
+    expect(asGuest?.visibility).toBe("public")
+  })
+
+  it("lists public collections for other viewers", async () => {
+    const ownerId = `${prefix}-owner-public`
+    const otherId = `${prefix}-other-public`
+    ids.push(ownerId, otherId)
+
+    const owner = await upsertAccountFromWorkos({
+      workosUserId: ownerId,
+      email: "owner-public@example.com",
+    })
+    const other = await upsertAccountFromWorkos({
+      workosUserId: otherId,
+      email: "other-public@example.com",
+    })
+
+    const published = await createCollection({
+      accountId: owner.id,
+      name: "Shared lightweight",
+      visibility: "public",
+    })
+    await createCollection({
+      accountId: owner.id,
+      name: "Still private",
+      visibility: "private",
+    })
+
+    const forOther = await listPublicCollections(other.id)
+    expect(forOther.some((item) => item.id === published.id)).toBe(true)
+    expect(forOther.some((item) => item.name === "Still private")).toBe(false)
+
+    const forOwner = await listPublicCollections(owner.id)
+    expect(forOwner.some((item) => item.id === published.id)).toBe(false)
   })
 })

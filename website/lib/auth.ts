@@ -29,7 +29,16 @@ export async function getOptionalAccount(): Promise<Account | null> {
   if (!user) {
     return null
   }
-  return getAccountByWorkosUserId(user.id)
+
+  const existing = await getAccountByWorkosUserId(user.id)
+  if (existing) {
+    return existing
+  }
+
+  return upsertAccountFromWorkos({
+    workosUserId: user.id,
+    email: user.email,
+  })
 }
 
 export type { Account }

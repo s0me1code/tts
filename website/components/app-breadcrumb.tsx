@@ -14,10 +14,16 @@ import {
 } from "@/components/ui/breadcrumb"
 import { findNavForPath } from "@/lib/nav"
 
+function pageTitleFromPath(pathname: string): string | null {
+  if (pathname === "/voices/tier-lists/new") return "new"
+  return null
+}
+
 export function AppBreadcrumb() {
   const pathname = usePathname()
   const match = findNavForPath(pathname)
-  const pageTitle = useBreadcrumbPageTitle()
+  const pageTitle =
+    useBreadcrumbPageTitle() ?? pageTitleFromPath(pathname)
 
   if (!match) {
     return null
@@ -41,7 +47,7 @@ export function AppBreadcrumb() {
   const hasPage = Boolean(pageTitle)
 
   return (
-    <Breadcrumb>
+    <Breadcrumb data-testid="app-breadcrumb">
       <BreadcrumbList>
         <BreadcrumbItem className="hidden md:block">
           <BreadcrumbLink render={<Link href={groupHome} />}>
@@ -62,7 +68,9 @@ export function AppBreadcrumb() {
           <>
             <BreadcrumbSeparator />
             <BreadcrumbItem>
-              <BreadcrumbPage>{pageTitle}</BreadcrumbPage>
+              <BreadcrumbPage data-testid="breadcrumb-page">
+                {pageTitle}
+              </BreadcrumbPage>
             </BreadcrumbItem>
           </>
         ) : null}

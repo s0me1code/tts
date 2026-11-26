@@ -61,15 +61,20 @@ export function TierListsBrowse({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto">
       <header className="flex flex-col gap-2">
-        <h1 className="font-heading text-base font-medium text-foreground">
-          Browse Tier Lists
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Public community rankings and your own lists.{" "}
-          <Link href="/voices/tier-lists/new" className="underline">
-            Create one
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-heading text-base font-medium text-foreground">
+            Browse Tier Lists
+          </h1>
+          <Link
+            href="/voices/tier-lists/new"
+            className="text-sm font-medium underline"
+            data-testid="create-tier-list"
+          >
+            New tier list
           </Link>
-          .
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Public community rankings and your own lists.
         </p>
       </header>
 

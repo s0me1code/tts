@@ -72,11 +72,13 @@ export async function openAuthedPage(
   sealedSession: string
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext()
+  // Must match playwright.config baseURL host (localhost ≠ 127.0.0.1 for cookies).
+  const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000"
   await context.addCookies([
     {
       name: "wos-session",
       value: sealedSession,
-      url: "http://127.0.0.1:3000",
+      url: baseURL,
       httpOnly: true,
       secure: false,
       sameSite: "Lax",

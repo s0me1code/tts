@@ -1,11 +1,10 @@
 "use client"
 
-import Link from "next/link"
-
 import {
   deleteTierListAction,
   updateTierListAction,
 } from "@/app/tier-lists/actions"
+import { useSetBreadcrumbPage } from "@/components/breadcrumb-page"
 import { TierListEditor } from "@/components/tier-lists/tier-board"
 import { VoteButton } from "@/components/votes/vote-button"
 import { Button } from "@/components/ui/button"
@@ -24,6 +23,8 @@ export function TierListDetailView({
   vote: VoteState | null
   canVote: boolean
 }) {
+  useSetBreadcrumbPage(detail.name)
+
   const voicesById = {
     ...Object.fromEntries(catalogVoices.map((voice) => [voice.id, voice])),
     ...detail.voicesById,
@@ -34,11 +35,6 @@ export function TierListDetailView({
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <p className="text-sm text-muted-foreground">
-            <Link href="/voices/tier-lists" className="underline">
-              Tier lists
-            </Link>
-          </p>
           <h1 className="font-heading text-base font-medium text-foreground">
             {detail.name}
           </h1>

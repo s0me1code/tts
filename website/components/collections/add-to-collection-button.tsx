@@ -26,17 +26,20 @@ export type CollectionPickerItem = {
 
 export function AddToCollectionButton({
   voiceId,
+  testId,
   signedIn,
   collections,
   className,
   stopCardSelect,
 }: {
   voiceId: string
+  testId?: string
   signedIn: boolean
   collections: CollectionPickerItem[]
   className?: string
   stopCardSelect?: boolean
 }) {
+  const triggerTestId = testId ?? `add-to-collection-${voiceId}`
   const [open, setOpen] = React.useState(false)
   const [optimistic, setOptimistic] = React.useState<
     CollectionPickerItem[] | null
@@ -94,7 +97,7 @@ export function AddToCollectionButton({
             size="icon-sm"
             className={className}
             aria-label="Add to collection"
-            data-testid={`add-to-collection-${voiceId}`}
+            data-testid={triggerTestId}
             onClick={(event) => {
               if (stopCardSelect) event.stopPropagation()
             }}
