@@ -15,6 +15,13 @@
       "when": 1795614776661,
       "tag": "0001_damp_lester",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795700514359,
+      "tag": "0002_low_elektra",
+      "breakpoints": true
     }
   ]
 }

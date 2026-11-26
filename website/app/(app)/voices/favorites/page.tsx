@@ -1,16 +1,11 @@
-import { CommunitySharingPrompt } from "@/components/community-sharing-prompt"
-import { requireWriteAccessOrPrompt } from "@/lib/require-write-access"
+import { redirect } from "next/navigation"
+
+import { requireAccount } from "@/lib/auth"
 
 export default async function Page() {
-  const { prompt } = await requireWriteAccessOrPrompt()
-
-  if (prompt) {
-    return <CommunitySharingPrompt />
+  const account = await requireAccount()
+  if (account.favoritesCollectionId) {
+    redirect(`/voices/collections/${account.favoritesCollectionId}`)
   }
-
-  return (
-    <h1 className="font-heading text-base font-medium text-foreground">
-      Favorites
-    </h1>
-  )
+  redirect("/voices/collections")
 }

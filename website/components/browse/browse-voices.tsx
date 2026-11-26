@@ -5,7 +5,12 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon, PlayIcon } from "@hugeicons/core-free-icons"
 import { motion } from "motion/react"
 
+import {
+  AddToCollectionButton,
+  type CollectionPickerItem,
+} from "@/components/collections/add-to-collection-button"
 import { useSetInsetAside } from "@/components/inset-aside"
+import { VoteButton } from "@/components/votes/vote-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -17,6 +22,7 @@ import {
   installHelperModel,
 } from "@/lib/helper"
 import { cn } from "@/lib/utils"
+import type { VoteState } from "@/db/votes"
 import type { VoiceCard, VoiceInstallInfo } from "@/db/voice-types"
 
 const GENDER_TAGS = ["Female", "Male"] as const
@@ -200,11 +206,19 @@ function VoiceCardView({
   selected,
   onSelect,
   index,
+  signedIn,
+  collections,
+  vote,
+  canVote,
 }: {
   voice: VoiceCard
   selected: boolean
   onSelect: () => void
   index: number
+  signedIn: boolean
+  collections: CollectionPickerItem[]
+  vote: VoteState | null
+  canVote: boolean
 }) {
   const gender = voice.tags.find((t) =>
     GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
@@ -214,50 +228,71 @@ function VoiceCardView({
   )
 
   return (
-    <motion.button
-      type="button"
-      onClick={onSelect}
-      data-testid={`voice-card-${voice.engineVoiceId}`}
-      aria-pressed={selected}
+    <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...easeInOutTransition, delay: Math.min(index, 12) * 0.03 }}
-      className={cn(
-        "relative flex min-h-36 w-full flex-col justify-between overflow-hidden rounded-xl bg-gradient-to-br p-4 text-left",
-        "transition-[transform,box-shadow,filter] duration-200",
-        "hover:brightness-110",
-        "focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none",
-        selected
-          ? "z-[1] scale-[1.02] shadow-lg ring-2 ring-white ring-offset-2 ring-offset-background"
-          : "ring-0",
-        previewTone(voice)
-      )}
+      className="relative"
     >
-      <div className="pointer-events-none absolute inset-0 [background-image:radial-gradient(circle_at_20%_20%,white_0.5px,transparent_0.6px)] [background-size:10px_10px] opacity-30" />
-      {selected ? (
-        <span className="absolute top-3 right-3 z-[1] rounded-md bg-white px-2 py-0.5 text-sm font-medium text-foreground">
-          Selected
-        </span>
-      ) : null}
-      <div className="relative flex flex-col gap-1">
-        <span className="font-heading text-xl leading-tight font-medium text-white">
-          {voice.name}
-        </span>
-        <span className="text-sm text-white/80">{voice.modelName}</span>
-      </div>
-      <div className="relative flex flex-wrap gap-2">
-        {gender ? (
-          <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
-            {gender}
+      <button
+        type="button"
+        onClick={onSelect}
+        data-testid={`voice-card-${voice.engineVoiceId}`}
+        aria-pressed={selected}
+        className={cn(
+          "relative flex min-h-36 w-full flex-col justify-between overflow-hidden rounded-xl bg-gradient-to-br p-4 text-left",
+          "transition-[transform,box-shadow,filter] duration-200",
+          "hover:brightness-110",
+          "focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none",
+          selected
+            ? "z-[1] scale-[1.02] shadow-lg ring-2 ring-white ring-offset-2 ring-offset-background"
+            : "ring-0",
+          previewTone(voice)
+        )}
+      >
+        <div className="pointer-events-none absolute inset-0 [background-image:radial-gradient(circle_at_20%_20%,white_0.5px,transparent_0.6px)] [background-size:10px_10px] opacity-30" />
+        {selected ? (
+          <span className="absolute top-3 right-3 z-[1] rounded-md bg-white px-2 py-0.5 text-sm font-medium text-foreground">
+            Selected
           </span>
         ) : null}
-        {language ? (
-          <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
-            {language}
+        <div className="relative flex flex-col gap-1 pr-10">
+          <span className="font-heading text-xl leading-tight font-medium text-white">
+            {voice.name}
           </span>
-        ) : null}
+          <span className="text-sm text-white/80">{voice.modelName}</span>
+        </div>
+        <div className="relative flex flex-wrap gap-2">
+          {gender ? (
+            <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
+              {gender}
+            </span>
+          ) : null}
+          {language ? (
+            <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
+              {language}
+            </span>
+          ) : null}
+        </div>
+      </button>
+      <div className="absolute top-2 left-2 z-[2] flex gap-1">
+        <AddToCollectionButton
+          voiceId={voice.id}
+          signedIn={signedIn}
+          collections={collections}
+          stopCardSelect
+          className="bg-white/90 text-foreground hover:bg-white"
+        />
+        <VoteButton
+          target="voice"
+          targetId={voice.id}
+          initial={vote}
+          canVote={canVote}
+          stopPropagation
+          className="bg-white/90 text-foreground hover:bg-white"
+        />
       </div>
-    </motion.button>
+    </motion.div>
   )
 }
 
@@ -281,10 +316,18 @@ function VoiceInspector({
   voice,
   installInfo,
   onClose,
+  signedIn,
+  collections,
+  vote,
+  canVote,
 }: {
   voice: VoiceCard
   installInfo: VoiceInstallInfo | null
   onClose: () => void
+  signedIn: boolean
+  collections: CollectionPickerItem[]
+  vote: VoteState | null
+  canVote: boolean
 }) {
   const { state } = useHelperStatus()
   const [modelStatus, setModelStatus] = React.useState<
@@ -357,10 +400,27 @@ function VoiceInspector({
 
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4 text-base">
         <div className="flex flex-col gap-2">
-          <h3 className="font-heading text-xl font-medium text-foreground">
-            {voice.name}
-          </h3>
-          <p className="text-base text-muted-foreground">{voice.modelName}</p>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex flex-col gap-2">
+              <h3 className="font-heading text-xl font-medium text-foreground">
+                {voice.name}
+              </h3>
+              <p className="text-base text-muted-foreground">{voice.modelName}</p>
+            </div>
+            <div className="flex shrink-0 gap-1">
+              <AddToCollectionButton
+                voiceId={voice.id}
+                signedIn={signedIn}
+                collections={collections}
+              />
+              <VoteButton
+                target="voice"
+                targetId={voice.id}
+                initial={vote}
+                canVote={canVote}
+              />
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2 pt-1">
             {voice.tags.map((tag) => (
               <span
@@ -470,9 +530,19 @@ function toggleInSet(set: Set<string>, value: string): Set<string> {
 export function BrowseVoices({
   voices,
   installByVoiceId,
+  signedIn,
+  collections,
+  membershipByVoiceId,
+  votesByVoiceId,
+  canVote,
 }: {
   voices: VoiceCard[]
   installByVoiceId: Record<string, VoiceInstallInfo>
+  signedIn: boolean
+  collections: Array<{ id: string; name: string; isFavorites: boolean }>
+  membershipByVoiceId: Record<string, string[]>
+  votesByVoiceId: Record<string, VoteState>
+  canVote: boolean
 }) {
   const setAside = useSetInsetAside()
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
@@ -500,6 +570,14 @@ export function BrowseVoices({
   const activeFilterCount =
     genders.size + languages.size + (search.trim() ? 1 : 0)
 
+  function pickerFor(voiceId: string): CollectionPickerItem[] {
+    const membership = new Set(membershipByVoiceId[voiceId] ?? [])
+    return collections.map((item) => ({
+      ...item,
+      hasVoice: membership.has(item.id),
+    }))
+  }
+
   React.useEffect(() => {
     if (selectedId && !filtered.some((v) => v.id === selectedId)) {
       setSelectedId(null)
@@ -518,11 +596,24 @@ export function BrowseVoices({
         voice={selected}
         installInfo={installByVoiceId[selected.id] ?? null}
         onClose={() => setSelectedId(null)}
+        signedIn={signedIn}
+        collections={pickerFor(selected.id)}
+        vote={votesByVoiceId[selected.id] ?? null}
+        canVote={canVote}
       />
     )
 
     return () => setAside(null)
-  }, [selected, installByVoiceId, setAside])
+  }, [
+    selected,
+    installByVoiceId,
+    setAside,
+    signedIn,
+    collections,
+    membershipByVoiceId,
+    votesByVoiceId,
+    canVote,
+  ])
 
   const voiceCountLabel =
     filtered.length === voices.length
@@ -567,6 +658,10 @@ export function BrowseVoices({
                     current === voice.id ? null : voice.id
                   )
                 }
+                signedIn={signedIn}
+                collections={pickerFor(voice.id)}
+                vote={votesByVoiceId[voice.id] ?? null}
+                canVote={canVote}
               />
             ))}
           </div>

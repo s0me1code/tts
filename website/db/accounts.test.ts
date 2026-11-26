@@ -43,6 +43,7 @@ describe("accounts against hosted Postgres", () => {
     expect(created.workosUserId).toBe(workosUserId)
     expect(created.email).toBe("upsert@example.com")
     expect(created.communitySharing).toBe("pending")
+    expect(created.favoritesCollectionId).toBeTruthy()
 
     const again = await upsertAccountFromWorkos({
       workosUserId,
@@ -52,6 +53,7 @@ describe("accounts against hosted Postgres", () => {
     expect(again.id).toBe(created.id)
     expect(again.email).toBe("renamed@example.com")
     expect(again.communitySharing).toBe("pending")
+    expect(again.favoritesCollectionId).toBe(created.favoritesCollectionId)
 
     const loaded = await getAccountByWorkosUserId(workosUserId)
     expect(loaded?.id).toBe(created.id)

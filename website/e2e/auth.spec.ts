@@ -132,13 +132,15 @@ test.describe("Auth against real WorkOS and Postgres", () => {
       timeout: 30_000,
     })
 
-    await page.goto("/voices/favorites")
+    await page.goto("/voices/tier-lists/new")
     await page.waitForURL(/sign-in|authkit\.|workos/i, { timeout: 30_000 })
 
     await page.goto("/")
     await expect(page.getByTestId("voice-filters")).toBeVisible()
     await page.goto("/voices/collections")
     await expect(page.locator("h1")).toHaveText("Voice Collections")
+    await page.goto("/voices/tier-lists")
+    await expect(page.locator("h1")).toHaveText("Browse Tier Lists")
 
     await context.close()
   })

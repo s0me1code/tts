@@ -44,7 +44,6 @@ export const navGroups: NavGroup[] = [
       { title: "Voice Collections", url: "/voices/collections" },
       { title: "Browse Tier Lists", url: "/voices/tier-lists" },
       { title: "Create Tier List", url: "/voices/tier-lists/new" },
-      { title: "Favorites", url: "/voices/favorites" },
     ],
   },
   {
@@ -79,6 +78,25 @@ export const navGroups: NavGroup[] = [
   },
 ]
 
+/** Exact match wins; otherwise longest nav item prefix (`/voices/collections/…`). */
+export function resolveNavItem(
+  pathname: string,
+  items: NavItem[]
+): NavItem | undefined {
+  const exact = items.find((entry) => entry.url === pathname)
+  if (exact) return exact
+
+  let best: NavItem | undefined
+  for (const entry of items) {
+    if (entry.url === "/") continue
+    if (!pathname.startsWith(`${entry.url}/`)) continue
+    if (!best || entry.url.length > best.url.length) {
+      best = entry
+    }
+  }
+  return best
+}
+
 export function findNavForPath(pathname: string): {
   group: NavGroup | null
   item: NavItem
@@ -89,7 +107,7 @@ export function findNavForPath(pathname: string): {
     }
   }
   for (const group of navGroups) {
-    const item = group.items.find((entry) => entry.url === pathname)
+    const item = resolveNavItem(pathname, group.items)
     if (item) {
       return { group, item }
     }

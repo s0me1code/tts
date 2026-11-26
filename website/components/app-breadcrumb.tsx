@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
+import { useBreadcrumbPageTitle } from "@/components/breadcrumb-page"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -16,6 +17,7 @@ import { findNavForPath } from "@/lib/nav"
 export function AppBreadcrumb() {
   const pathname = usePathname()
   const match = findNavForPath(pathname)
+  const pageTitle = useBreadcrumbPageTitle()
 
   if (!match) {
     return null
@@ -28,7 +30,7 @@ export function AppBreadcrumb() {
       <Breadcrumb>
         <BreadcrumbList>
           <BreadcrumbItem>
-            <BreadcrumbPage>{item.title}</BreadcrumbPage>
+            <BreadcrumbPage>{pageTitle ?? item.title}</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
@@ -36,6 +38,7 @@ export function AppBreadcrumb() {
   }
 
   const groupHome = group.items[0]?.url ?? "/"
+  const hasPage = Boolean(pageTitle)
 
   return (
     <Breadcrumb>
@@ -47,8 +50,22 @@ export function AppBreadcrumb() {
         </BreadcrumbItem>
         <BreadcrumbSeparator className="hidden md:block" />
         <BreadcrumbItem>
-          <BreadcrumbPage>{item.title}</BreadcrumbPage>
+          {hasPage ? (
+            <BreadcrumbLink render={<Link href={item.url} />}>
+              {item.title}
+            </BreadcrumbLink>
+          ) : (
+            <BreadcrumbPage>{item.title}</BreadcrumbPage>
+          )}
         </BreadcrumbItem>
+        {hasPage ? (
+          <>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{pageTitle}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </>
+        ) : null}
       </BreadcrumbList>
     </Breadcrumb>
   )

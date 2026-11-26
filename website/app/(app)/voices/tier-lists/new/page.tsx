@@ -1,4 +1,6 @@
 import { CommunitySharingPrompt } from "@/components/community-sharing-prompt"
+import { CreateTierList } from "@/components/tier-lists/create-tier-list"
+import { listVoiceCards, seedKokoroCatalog } from "@/db/voices"
 import { requireWriteAccessOrPrompt } from "@/lib/require-write-access"
 
 export default async function Page() {
@@ -8,9 +10,8 @@ export default async function Page() {
     return <CommunitySharingPrompt />
   }
 
-  return (
-    <h1 className="font-heading text-base font-medium text-foreground">
-      Create Tier List
-    </h1>
-  )
+  await seedKokoroCatalog()
+  const voices = await listVoiceCards()
+
+  return <CreateTierList voices={voices} />
 }

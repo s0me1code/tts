@@ -32,7 +32,7 @@ import {
   easeInOutTransition,
   navIconVariants,
 } from "@/lib/animation"
-import { navGroups, navLinks, type NavGroup } from "@/lib/nav"
+import { navGroups, navLinks, resolveNavItem, type NavGroup } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 const transparentChrome =
@@ -51,7 +51,7 @@ function openGroupsForPath(pathname: string): Record<string, boolean> {
 function activeLeafUrl(pathname: string): string | undefined {
   if (navLinks.some((link) => link.url === pathname)) return pathname
   for (const group of navGroups) {
-    const match = group.items.find((item) => item.url === pathname)
+    const match = resolveNavItem(pathname, group.items)
     if (match) return match.url
   }
   return undefined
@@ -341,7 +341,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       >
                         <SidebarMenuSub className="mx-0 border-0 px-2">
                           {group.items.map((item) => {
-                            const isLeafActive = pathname === item.url
+                            const isLeafActive = activeLeaf === item.url
                             const isLeafHovered = hoveredLeaf === item.url
 
                             return (
