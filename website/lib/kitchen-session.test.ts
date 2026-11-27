@@ -37,6 +37,7 @@ describe("kitchen-session", () => {
       selectedPickId: null,
       selectedPlaylistId: null,
       dualLanguage: false,
+      mixVoices: false,
       secondarySourceMode: "source",
       primaryLanguageCode: null,
       secondaryLanguageCode: null,
@@ -54,6 +55,7 @@ describe("kitchen-session", () => {
       selectedPickId: "pick-shadow",
       selectedPlaylistId: "pl-morning",
       dualLanguage: true,
+      mixVoices: false,
       secondarySourceMode: "source",
       primaryLanguageCode: "en",
       secondaryLanguageCode: "zh",
@@ -68,11 +70,23 @@ describe("kitchen-session", () => {
       selectedPickId: "pick-shadow",
       selectedPlaylistId: "pl-morning",
       dualLanguage: true,
+      mixVoices: false,
       secondarySourceMode: "source",
       primaryLanguageCode: "en",
       secondaryLanguageCode: "zh",
       useGoogleTranslate: false,
     })
+  })
+
+  it("infers mixVoices from multi-select when key is missing", () => {
+    localStorage.setItem(
+      "tts.kitchen-session.v1",
+      JSON.stringify({
+        selectedVoiceIds: ["a", "b"],
+        dualLanguage: false,
+      })
+    )
+    expect(loadKitchenSession().mixVoices).toBe(true)
   })
 
   it("defaults missing useGoogleTranslate to true", () => {

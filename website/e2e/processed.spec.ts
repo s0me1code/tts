@@ -1,12 +1,22 @@
 import { expect, test } from "@playwright/test"
 
 test.describe("Processed All and Playlists", () => {
-  test("nav has All and Playlists but no Play", async ({ page }) => {
+  test("nav has All, Dual-reader, and Playlists but no Play", async ({
+    page,
+  }) => {
     await page.goto("/processed")
     await expect(page.getByRole("link", { name: "All" })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Dual-reader" })).toBeVisible()
     await expect(page.getByRole("link", { name: "Playlists" })).toBeVisible()
     await expect(page.getByRole("link", { name: "Sources" })).toBeVisible()
     await expect(page.getByRole("link", { name: /^Play$/ })).toHaveCount(0)
+  })
+
+  test("Dual-reader page loads", async ({ page }) => {
+    await page.goto("/processed/dual-reader")
+    await expect(page.getByTestId("dual-reader-page")).toBeVisible({
+      timeout: 15_000,
+    })
   })
 
   test("All page shows group-by control", async ({ page }) => {

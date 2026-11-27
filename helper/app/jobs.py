@@ -2,22 +2,37 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
-from app.engines.kokoro import (
+import soundfile as sf
+
+from app.bilingual import align_secondary_parts, synthesize_bilingual
+from app.engines.common import (
+    AlignerNotInstalledError,
     SynthesisCancelled,
     UnknownVoiceError,
-    synthesize,
 )
+from app.engines import kokoro as kokoro_engine
+from app.engines import qwen3 as qwen3_engine
 from app.hardware import resolve_selected, torch_device_for_backend
 from app.local_db import db
-from app.models_registry import ModelNotInstalledError
+from app.models_registry import (
+    KOKORO_MODEL_ID,
+    QWEN_ALIGNER_MODEL_ID,
+    QWEN_TTS_MODEL_ID,
+    ModelNotInstalledError,
+    is_installed,
+)
+from app.paths import kind_dir
 from app.playlists import add_playlist_item, get_playlist
 from app.processing_runs import insert_processing_run
+from app.translate import TranslationError, split_paragraphs, translate_paragraphs
 
 _lock = threading.Lock()
 _jobs: dict[str, dict[str, Any]] = {}
@@ -81,6 +96,13 @@ def _job_row(job: dict[str, Any]) -> tuple[Any, ...]:
         job.get("duration_seconds"),
         job.get("processing_run_id"),
         job.get("timeline_path"),
+        1 if job.get("word_timestamps") else 0,
+        1 if job.get("bilingual") else 0,
+        job.get("secondary_voice_id"),
+        job.get("secondary_engine_voice_id"),
+        job.get("secondary_model_id"),
+        job.get("secondary_text"),
+        job.get("translate_to"),
     )
 
 
@@ -93,8 +115,11 @@ def _persist_job(job: dict[str, Any]) -> None:
                 source_id, saved_pick_id, chapter, playlist_id,
                 status, created_at, started_at, finished_at,
                 audio_path, error, compute_backend, device_name,
-                word_count, duration_seconds, processing_run_id, timeline_path
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                word_count, duration_seconds, processing_run_id, timeline_path,
+                word_timestamps, bilingual, secondary_voice_id,
+                secondary_engine_voice_id, secondary_model_id, secondary_text,
+                translate_to
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 text=excluded.text,
                 voice_id=excluded.voice_id,
@@ -115,7 +140,14 @@ def _persist_job(job: dict[str, Any]) -> None:
                 word_count=excluded.word_count,
                 duration_seconds=excluded.duration_seconds,
                 processing_run_id=excluded.processing_run_id,
-                timeline_path=excluded.timeline_path
+                timeline_path=excluded.timeline_path,
+                word_timestamps=excluded.word_timestamps,
+                bilingual=excluded.bilingual,
+                secondary_voice_id=excluded.secondary_voice_id,
+                secondary_engine_voice_id=excluded.secondary_engine_voice_id,
+                secondary_model_id=excluded.secondary_model_id,
+                secondary_text=excluded.secondary_text,
+                translate_to=excluded.translate_to
             """,
             _job_row(job),
         )
@@ -149,6 +181,27 @@ def _row_to_job(row: Any) -> dict[str, Any]:
         "duration_seconds": row["duration_seconds"],
         "processing_run_id": row["processing_run_id"],
         "timeline_path": row["timeline_path"],
+        "word_timestamps": bool(row["word_timestamps"])
+        if "word_timestamps" in row.keys()
+        else False,
+        "bilingual": bool(row["bilingual"])
+        if "bilingual" in row.keys()
+        else False,
+        "secondary_voice_id": row["secondary_voice_id"]
+        if "secondary_voice_id" in row.keys()
+        else None,
+        "secondary_engine_voice_id": row["secondary_engine_voice_id"]
+        if "secondary_engine_voice_id" in row.keys()
+        else None,
+        "secondary_model_id": row["secondary_model_id"]
+        if "secondary_model_id" in row.keys()
+        else None,
+        "secondary_text": row["secondary_text"]
+        if "secondary_text" in row.keys()
+        else None,
+        "translate_to": row["translate_to"]
+        if "translate_to" in row.keys()
+        else None,
         "progress": 0.0,
     }
 
@@ -198,6 +251,54 @@ def get_job(job_id: str) -> dict[str, Any] | None:
         return dict(job) if job else None
 
 
+def synthesize_for_model(
+    *,
+    model_id: str,
+    text: str,
+    engine_voice_id: str,
+    device: str,
+    outfile_name: str | None,
+    should_cancel: Any,
+    on_progress: Any,
+    word_timestamps: bool,
+) -> Any:
+    if model_id == KOKORO_MODEL_ID:
+        return kokoro_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+        )
+    if model_id == QWEN_TTS_MODEL_ID:
+        return qwen3_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+            word_timestamps=word_timestamps,
+        )
+    raise JobValidationError(f"unknown model: {model_id}")
+
+
+def _validate_word_timestamps(model_id: str, want_words: bool) -> bool:
+    if not want_words:
+        return False
+    if model_id == QWEN_TTS_MODEL_ID:
+        if not is_installed(QWEN_ALIGNER_MODEL_ID):
+            raise JobValidationError(
+                f"word timeline requires install of {QWEN_ALIGNER_MODEL_ID}"
+            )
+        return True
+    if model_id == KOKORO_MODEL_ID:
+        # Kokoro English already emits word marks; flag is a no-op.
+        return False
+    return want_words
+
+
 def enqueue_job(
     *,
     text: str,
@@ -208,6 +309,13 @@ def enqueue_job(
     saved_pick_id: str | None = None,
     chapter: int | None = None,
     playlist_id: str | None = None,
+    word_timestamps: bool = False,
+    bilingual: bool = False,
+    secondary_voice_id: str | None = None,
+    secondary_engine_voice_id: str | None = None,
+    secondary_model_id: str | None = None,
+    secondary_text: str | None = None,
+    translate_to: str | None = None,
 ) -> dict[str, Any]:
     load_jobs_from_db()
     if not text.strip():
@@ -218,10 +326,32 @@ def enqueue_job(
         raise JobValidationError("engine_voice_id is required")
     if not model_id.strip():
         raise JobValidationError("model_id is required")
+    if model_id not in {KOKORO_MODEL_ID, QWEN_TTS_MODEL_ID}:
+        raise JobValidationError(f"unknown model: {model_id}")
     if chapter is not None and int(chapter) < 1:
         raise JobValidationError("chapter must be >= 1")
     if playlist_id is not None and get_playlist(playlist_id) is None:
         raise JobValidationError("playlist not found")
+    want_words = _validate_word_timestamps(model_id, bool(word_timestamps))
+    is_bilingual = bool(bilingual)
+    if is_bilingual:
+        if not (secondary_voice_id or "").strip():
+            raise JobValidationError("secondary_voice_id is required for bilingual")
+        if not (secondary_engine_voice_id or "").strip():
+            raise JobValidationError(
+                "secondary_engine_voice_id is required for bilingual"
+            )
+        if not (secondary_model_id or "").strip():
+            raise JobValidationError("secondary_model_id is required for bilingual")
+        if secondary_model_id not in {KOKORO_MODEL_ID, QWEN_TTS_MODEL_ID}:
+            raise JobValidationError(f"unknown secondary model: {secondary_model_id}")
+        has_secondary = bool((secondary_text or "").strip())
+        has_translate = bool((translate_to or "").strip())
+        if has_secondary == has_translate:
+            raise JobValidationError(
+                "bilingual requires exactly one of secondary_text or translate_to"
+            )
+        _validate_word_timestamps(secondary_model_id, bool(word_timestamps))
 
     job_id = str(uuid.uuid4())
     job = {
@@ -246,6 +376,16 @@ def enqueue_job(
         "duration_seconds": None,
         "processing_run_id": None,
         "timeline_path": None,
+        "word_timestamps": want_words,
+        "bilingual": is_bilingual,
+        "secondary_voice_id": secondary_voice_id if is_bilingual else None,
+        "secondary_engine_voice_id": (
+            secondary_engine_voice_id if is_bilingual else None
+        ),
+        "secondary_model_id": secondary_model_id if is_bilingual else None,
+        "secondary_text": secondary_text if is_bilingual else None,
+        "translate_to": translate_to if is_bilingual else None,
+        "translation": None,
         "progress": 0.0,
     }
     with _lock:
@@ -359,6 +499,98 @@ def _set_progress(job_id: str, progress: float) -> None:
         job["progress"] = max(0.0, min(1.0, float(progress)))
 
 
+def _paragraph_synth(
+    *,
+    model_id: str,
+    engine_voice_id: str,
+    device: str,
+    word_timestamps: bool,
+    should_cancel: Any,
+    job_id: str,
+):
+    counter = {"n": 0}
+
+    def synthesize(text: str) -> tuple[Any, int, dict[str, Any], bool]:
+        if should_cancel():
+            raise SynthesisCancelled()
+        counter["n"] += 1
+        result = synthesize_for_model(
+            model_id=model_id,
+            text=text,
+            engine_voice_id=engine_voice_id,
+            device=device,
+            outfile_name=f"job-{job_id}-p{counter['n']}.wav",
+            should_cancel=should_cancel,
+            on_progress=None,
+            word_timestamps=word_timestamps,
+        )
+        audio, rate = sf.read(str(result.path), dtype="float32")
+        if hasattr(audio, "ndim") and audio.ndim > 1:
+            audio = audio.mean(axis=1)
+        estimated = (result.timeline or {}).get("granularity") != "word"
+        return audio, int(rate), result.timeline or {}, estimated
+
+    return synthesize
+
+
+def _run_bilingual_job(
+    job_id: str,
+    *,
+    text: str,
+    model_id: str,
+    engine_voice_id: str,
+    secondary_model_id: str,
+    secondary_engine_voice_id: str,
+    secondary_text: str | None,
+    translate_to: str | None,
+    word_timestamps: bool,
+    device: str,
+    cancel: Any,
+    on_progress: Any,
+) -> tuple[Path, str, list[str], str]:
+    primary_parts = split_paragraphs(text)
+    if secondary_text and secondary_text.strip():
+        secondary_parts = align_secondary_parts(primary_parts, secondary_text)
+    else:
+        spoken = [primary_parts[i] for i in range(len(primary_parts)) if primary_parts[i].strip()]
+        translated = translate_paragraphs(spoken, str(translate_to))
+        secondary_parts = [""] * len(primary_parts)
+        spoken_indexes = [i for i, part in enumerate(primary_parts) if part.strip()]
+        for index, part_text in zip(spoken_indexes, translated, strict=True):
+            secondary_parts[index] = part_text
+
+    primary_synth = _paragraph_synth(
+        model_id=model_id,
+        engine_voice_id=engine_voice_id,
+        device=device,
+        word_timestamps=word_timestamps and model_id == QWEN_TTS_MODEL_ID,
+        should_cancel=cancel.is_set,
+        job_id=job_id,
+    )
+    secondary_synth = _paragraph_synth(
+        model_id=secondary_model_id,
+        engine_voice_id=secondary_engine_voice_id,
+        device=device,
+        word_timestamps=word_timestamps and secondary_model_id == QWEN_TTS_MODEL_ID,
+        should_cancel=cancel.is_set,
+        job_id=f"{job_id}-sec",
+    )
+    result = synthesize_bilingual(
+        primary_parts,
+        secondary_parts,
+        primary_synth,
+        secondary_synth,
+        on_progress=on_progress,
+    )
+    audio_dir = kind_dir("audio")
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    out_path = audio_dir / f"job-{job_id}.wav"
+    out_path.write_bytes(result.wav)
+    timeline_path = out_path.with_suffix(".timeline.json")
+    timeline_path.write_text(json.dumps(result.timeline), encoding="utf-8")
+    return out_path, str(timeline_path), result.translation, result.primary_text
+
+
 def _run_job(job_id: str) -> None:
     with _lock:
         job = _jobs.get(job_id)
@@ -368,6 +600,13 @@ def _run_job(job_id: str) -> None:
         voice_id = job["voice_id"]
         engine_voice_id = job["engine_voice_id"]
         model_id = job["model_id"]
+        word_timestamps = bool(job.get("word_timestamps"))
+        bilingual = bool(job.get("bilingual"))
+        secondary_voice_id = job.get("secondary_voice_id")
+        secondary_engine_voice_id = job.get("secondary_engine_voice_id")
+        secondary_model_id = job.get("secondary_model_id")
+        secondary_text = job.get("secondary_text")
+        translate_to = job.get("translate_to")
         cancel = _cancel_flags.setdefault(job_id, threading.Event())
         words = int(job["word_count"])
         job["progress"] = 0.0
@@ -394,18 +633,58 @@ def _run_job(job_id: str) -> None:
 
     started = time.perf_counter()
     try:
+        translation: list[str] | None = None
         try:
-            result = synthesize(
-                text,
-                engine_voice_id,
-                device=torch_device,
-                outfile_name=f"job-{job_id}.wav",
-                should_cancel=cancel.is_set,
-                on_progress=on_progress,
-            )
+            if bilingual:
+                path, timeline_path, translation, primary_text = _run_bilingual_job(
+                    job_id,
+                    text=text,
+                    model_id=model_id,
+                    engine_voice_id=engine_voice_id,
+                    secondary_model_id=str(secondary_model_id),
+                    secondary_engine_voice_id=str(secondary_engine_voice_id),
+                    secondary_text=secondary_text,
+                    translate_to=translate_to,
+                    word_timestamps=word_timestamps,
+                    device=torch_device,
+                    cancel=cancel,
+                    on_progress=on_progress,
+                )
+                with _lock:
+                    job = _jobs.get(job_id)
+                    if job is not None:
+                        job["text"] = primary_text
+                        job["translation"] = translation
+            else:
+                result = synthesize_for_model(
+                    model_id=model_id,
+                    text=text,
+                    engine_voice_id=engine_voice_id,
+                    device=torch_device,
+                    outfile_name=f"job-{job_id}.wav",
+                    should_cancel=cancel.is_set,
+                    on_progress=on_progress,
+                    word_timestamps=word_timestamps,
+                )
+                path = result.path
+                timeline_path = (
+                    str(result.timeline_path) if result.timeline_path else None
+                )
         except Exception as gpu_exc:
             # Device init / GPU failure → fall back to CPU once.
             if torch_device == "cpu":
+                raise gpu_exc
+            if isinstance(
+                gpu_exc,
+                (
+                    ModelNotInstalledError,
+                    UnknownVoiceError,
+                    AlignerNotInstalledError,
+                    SynthesisCancelled,
+                    JobValidationError,
+                    TranslationError,
+                ),
+            ):
                 raise gpu_exc
             backend = "cpu"
             device_name = "CPU"
@@ -428,20 +707,43 @@ def _run_job(job_id: str) -> None:
                     device_name=device_name,
                 )
                 return
-            result = synthesize(
-                text,
-                engine_voice_id,
-                device="cpu",
-                outfile_name=f"job-{job_id}.wav",
-                should_cancel=cancel.is_set,
-                on_progress=on_progress,
-            )
+            if bilingual:
+                path, timeline_path, translation, primary_text = _run_bilingual_job(
+                    job_id,
+                    text=text,
+                    model_id=model_id,
+                    engine_voice_id=engine_voice_id,
+                    secondary_model_id=str(secondary_model_id),
+                    secondary_engine_voice_id=str(secondary_engine_voice_id),
+                    secondary_text=secondary_text,
+                    translate_to=translate_to,
+                    word_timestamps=word_timestamps,
+                    device="cpu",
+                    cancel=cancel,
+                    on_progress=on_progress,
+                )
+                with _lock:
+                    job = _jobs.get(job_id)
+                    if job is not None:
+                        job["text"] = primary_text
+                        job["translation"] = translation
+            else:
+                result = synthesize_for_model(
+                    model_id=model_id,
+                    text=text,
+                    engine_voice_id=engine_voice_id,
+                    device="cpu",
+                    outfile_name=f"job-{job_id}.wav",
+                    should_cancel=cancel.is_set,
+                    on_progress=on_progress,
+                    word_timestamps=word_timestamps,
+                )
+                path = result.path
+                timeline_path = (
+                    str(result.timeline_path) if result.timeline_path else None
+                )
 
         duration = time.perf_counter() - started
-        path = result.path
-        timeline_path = (
-            str(result.timeline_path) if result.timeline_path else None
-        )
         if cancel.is_set():
             _finish(
                 job_id,
@@ -466,6 +768,9 @@ def _run_job(job_id: str) -> None:
             voice_id=voice_id,
             model_id=model_id,
             timeline_path=timeline_path,
+            translation=translation,
+            secondary_voice_id=str(secondary_voice_id) if bilingual else None,
+            bilingual=bilingual,
         )
     except ModelNotInstalledError as exc:
         duration = time.perf_counter() - started
@@ -482,6 +787,34 @@ def _run_job(job_id: str) -> None:
             model_id=model_id,
         )
     except UnknownVoiceError as exc:
+        duration = time.perf_counter() - started
+        _finish(
+            job_id,
+            status="failed",
+            error=str(exc),
+            audio=None,
+            duration=duration,
+            backend=backend,
+            device_name=device_name,
+            words=words,
+            voice_id=voice_id,
+            model_id=model_id,
+        )
+    except AlignerNotInstalledError as exc:
+        duration = time.perf_counter() - started
+        _finish(
+            job_id,
+            status="failed",
+            error=str(exc),
+            audio=None,
+            duration=duration,
+            backend=backend,
+            device_name=device_name,
+            words=words,
+            voice_id=voice_id,
+            model_id=model_id,
+        )
+    except TranslationError as exc:
         duration = time.perf_counter() - started
         _finish(
             job_id,
@@ -538,6 +871,9 @@ def _finish(
     voice_id: str | None = None,
     model_id: str | None = None,
     timeline_path: str | None = None,
+    translation: list[str] | None = None,
+    secondary_voice_id: str | None = None,
+    bilingual: bool = False,
 ) -> None:
     with _lock:
         job = _jobs.get(job_id)
@@ -553,6 +889,8 @@ def _finish(
         job["audio_path"] = audio
         job["timeline_path"] = timeline_path
         job["duration_seconds"] = duration
+        if translation is not None:
+            job["translation"] = translation
         if backend:
             job["compute_backend"] = backend
         if device_name:
@@ -565,6 +903,10 @@ def _finish(
             voice_id=voice_id,
             model_id=model_id,
             timeline_path=timeline_path,
+            translation=translation if translation is not None else job.get("translation"),
+            secondary_voice_id=secondary_voice_id
+            or job.get("secondary_voice_id"),
+            bilingual=bilingual or bool(job.get("bilingual")),
         )
         if status == "succeeded":
             _delete_job_row(job_id)
@@ -582,6 +924,9 @@ def _record_run(
     voice_id: str | None = None,
     model_id: str | None = None,
     timeline_path: str | None = None,
+    translation: list[str] | None = None,
+    secondary_voice_id: str | None = None,
+    bilingual: bool = False,
 ) -> None:
     if job.get("processing_run_id"):
         return
@@ -602,6 +947,11 @@ def _record_run(
         source_id=str(job["source_id"]) if job.get("source_id") else None,
         saved_pick_id=str(job["saved_pick_id"]) if job.get("saved_pick_id") else None,
         chapter=int(job["chapter"]) if job.get("chapter") is not None else None,
+        translation=translation,
+        secondary_voice_id=str(secondary_voice_id)
+        if secondary_voice_id
+        else None,
+        bilingual=bilingual,
     )
     job["processing_run_id"] = run["id"]
     playlist_id = job.get("playlist_id")
@@ -639,6 +989,14 @@ def put_job_for_tests(job: dict[str, Any]) -> dict[str, Any]:
         stored.setdefault("source_id", None)
         stored.setdefault("saved_pick_id", None)
         stored.setdefault("chapter", None)
+        stored.setdefault("word_timestamps", False)
+        stored.setdefault("bilingual", False)
+        stored.setdefault("secondary_voice_id", None)
+        stored.setdefault("secondary_engine_voice_id", None)
+        stored.setdefault("secondary_model_id", None)
+        stored.setdefault("secondary_text", None)
+        stored.setdefault("translate_to", None)
+        stored.setdefault("translation", None)
         _jobs[job_id] = stored
         _cancel_flags.setdefault(job_id, threading.Event())
         _persist_job(stored)

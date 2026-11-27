@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   AiAudioIcon,
   Cancel01Icon,
+  InformationCircleIcon,
   LinkSquare01Icon,
   PauseIcon,
   PlayIcon,
@@ -20,8 +21,14 @@ import { SavedPickAside } from "@/components/kitchen/saved-pick-aside"
 import { NewPlaylistAside } from "@/components/processed/new-playlist-aside"
 import { useProcessedPlayer } from "@/components/processed/pinned-player"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import {
   Select,
   SelectContent,
@@ -35,6 +42,11 @@ import {
   useVoiceSamplePlayer,
 } from "@/hooks/use-voice-sample-player"
 import type { VoiceCard, VoiceInstallInfo, VoiceSampleKind } from "@/db/voice-types"
+import {
+  QWEN_ALIGNER_MODEL,
+  QWEN_ALIGNER_MODEL_ID,
+  QWEN_TTS_MODEL_ID,
+} from "@/db/qwen-voices"
 import {
   createHelperJob,
   fetchHardware,
@@ -242,6 +254,7 @@ export function KitchenBoard({
   const [sourceMode, setSourceMode] = React.useState<KitchenSourceMode>("paste")
   const [text, setText] = React.useState("")
   const [dualLanguage, setDualLanguage] = React.useState(false)
+  const [mixVoices, setMixVoices] = React.useState(false)
   const [secondarySourceMode, setSecondarySourceMode] =
     React.useState<KitchenSourceMode>("source")
   const [secondaryText, setSecondaryText] = React.useState("")
@@ -253,6 +266,8 @@ export function KitchenBoard({
   >(null)
   /** Dual L2 via helper Google Translate (default on). */
   const [useGoogleTranslate, setUseGoogleTranslate] = React.useState(true)
+  /** Qwen word-level timeline via ForcedAligner (default off). */
+  const [wordTimestamps, setWordTimestamps] = React.useState(false)
   const [dualSkipPrompt, setDualSkipPrompt] =
     React.useState<DualSkipPrompt | null>(null)
   const [chapterDupPrompt, setChapterDupPrompt] =
@@ -322,6 +337,16 @@ export function KitchenBoard({
     selectedVoices,
     installedModelIds,
   ])
+  const usesQwenVoice = React.useMemo(() => {
+    const list = dualLanguage
+      ? [primaryVoice, secondaryVoice].filter((v): v is VoiceCard => v != null)
+      : selectedVoices
+    return list.some((v) => v.modelId === QWEN_TTS_MODEL_ID)
+  }, [dualLanguage, primaryVoice, secondaryVoice, selectedVoices])
+  const alignerNeeded =
+    wordTimestamps &&
+    usesQwenVoice &&
+    !installedModelIds.has(QWEN_ALIGNER_MODEL_ID)
 
   const sources = React.useMemo(() => listSources(userSources), [userSources])
   const sourceNameById = React.useMemo(() => {
@@ -342,9 +367,9 @@ export function KitchenBoard({
   const filteredPicks = React.useMemo(() => {
     const base = dualLanguage
       ? picksWithSites.filter((p) => {
-          const site = sources.find((s) => s.id === p.sourceId)
-          return site != null && sourceSupportsLanguagePicker(site)
-        })
+        const site = sources.find((s) => s.id === p.sourceId)
+        return site != null && sourceSupportsLanguagePicker(site)
+      })
       : picksWithSites
     const q = fromFilter.trim().toLowerCase()
     if (!q) return base
@@ -437,6 +462,9 @@ export function KitchenBoard({
     setSavedPicks(picks)
     setSourceMode(session.sourceMode)
     setDualLanguage(session.dualLanguage)
+    const resumeMix =
+      session.mixVoices && !session.dualLanguage
+    setMixVoices(resumeMix)
     setSecondarySourceMode(session.secondarySourceMode)
     setPrimaryLanguageCode(session.primaryLanguageCode)
     setSecondaryLanguageCode(session.secondaryLanguageCode)
@@ -446,7 +474,7 @@ export function KitchenBoard({
       voices.some((v) => v.id === id)
     )
     setSelectedVoiceIds(
-      session.dualLanguage && voiceIds.length > 1
+      (session.dualLanguage || !resumeMix) && voiceIds.length > 1
         ? voiceIds.slice(0, 1)
         : voiceIds
     )
@@ -539,6 +567,7 @@ export function KitchenBoard({
       selectedPickId,
       selectedPlaylistId,
       dualLanguage,
+      mixVoices,
       secondarySourceMode,
       primaryLanguageCode,
       secondaryLanguageCode,
@@ -554,6 +583,7 @@ export function KitchenBoard({
     selectedPickId,
     selectedPlaylistId,
     dualLanguage,
+    mixVoices,
     secondarySourceMode,
     primaryLanguageCode,
     secondaryLanguageCode,
@@ -569,7 +599,7 @@ export function KitchenBoard({
       setSubmitError("That voice does not match the source language.")
       return
     }
-    if (dualLanguage) {
+    if (dualLanguage || !mixVoices) {
       setSelectedVoiceIds([voiceId])
       if (secondaryVoiceId === voiceId) setSecondaryVoiceId(null)
       return
@@ -580,6 +610,22 @@ export function KitchenBoard({
       }
       return [...prev, voiceId]
     })
+  }
+
+  function enableMixVoices(next: boolean) {
+    if (next && dualLanguage) {
+      setSubmitError(
+        "Mix voices is not available with dual language. Turn dual language off first."
+      )
+      return
+    }
+    setSubmitError(null)
+    setMixVoices(next)
+    if (!next) {
+      setSelectedVoiceIds((prev) =>
+        prev.length > 1 ? prev.slice(0, 1) : prev
+      )
+    }
   }
 
   function toggleSecondaryVoice(voiceId: string) {
@@ -626,6 +672,7 @@ export function KitchenBoard({
       return
     }
     // Mix voices does not combine with dual language.
+    setMixVoices(false)
     setSelectedVoiceIds((prev) => (prev.length > 1 ? prev.slice(0, 1) : prev))
     setUseGoogleTranslate(true)
     if (sourceMode === "paste") {
@@ -641,9 +688,9 @@ export function KitchenBoard({
     if (selectedPickSite && sourceSupportsLanguagePicker(selectedPickSite)) {
       const l1 =
         primaryLanguageCode &&
-        selectableLanguages(selectedPickSite).some(
-          (l) => l.code === primaryLanguageCode
-        )
+          selectableLanguages(selectedPickSite).some(
+            (l) => l.code === primaryLanguageCode
+          )
           ? primaryLanguageCode
           : defaultLanguageCode(selectedPickSite)
       setPrimaryLanguageCode(l1)
@@ -674,9 +721,9 @@ export function KitchenBoard({
         const fallback =
           (selectedPickSite
             ? defaultOtherLanguage(
-                selectedPickSite,
-                primaryLanguageCode ?? defaultLanguageCode(selectedPickSite)
-              )?.code
+              selectedPickSite,
+              primaryLanguageCode ?? defaultLanguageCode(selectedPickSite)
+            )?.code
             : null) ??
           PASTE_LANGUAGE_OPTIONS.find((l) => l.code !== primaryLanguageCode)
             ?.code ??
@@ -795,7 +842,7 @@ export function KitchenBoard({
               if (langs.length > 0) {
                 const code =
                   primaryLanguageCode &&
-                  langs.some((l) => l.code === primaryLanguageCode)
+                    langs.some((l) => l.code === primaryLanguageCode)
                     ? primaryLanguageCode
                     : defaultLanguageCode(site)
                 setPrimaryLanguageCode(code)
@@ -985,6 +1032,17 @@ export function KitchenBoard({
     }
   }
 
+  async function onInstallAligner() {
+    setInstalling(true)
+    const result = await installHelperModel(QWEN_ALIGNER_MODEL_ID)
+    setInstalling(false)
+    if (result.ok) {
+      setInstalledModelIds((prev) => new Set(prev).add(QWEN_ALIGNER_MODEL_ID))
+    } else {
+      setSubmitError(result.error)
+    }
+  }
+
   function voiceReadyError(): string | null {
     if (dualLanguage) {
       if (!primaryVoice) return "Select a primary voice first."
@@ -994,6 +1052,9 @@ export function KitchenBoard({
     }
     if (modelsNeeded.length > 0) {
       return "Install the voice model before processing."
+    }
+    if (alignerNeeded) {
+      return "Install ForcedAligner for word-level timelines, or turn the option off."
     }
     if (state !== "connected")
       return "Connect the local helper to process text."
@@ -1018,6 +1079,52 @@ export function KitchenBoard({
       savedPickId: payload.savedPickId ?? undefined,
       chapter: payload.chapter ?? undefined,
       playlistId: selectedPlaylistId,
+      wordTimestamps:
+        voice.modelId === QWEN_TTS_MODEL_ID ? wordTimestamps : false,
+    })
+    if (!result.ok) return result.error
+    setJobs((prev) => {
+      const next = [
+        result.job,
+        ...prev.filter((j) => j.id !== result.job.id),
+      ]
+      jobsRef.current = next
+      return next
+    })
+    return null
+  }
+
+  async function enqueueBilingual(payload: {
+    text: string
+    secondaryText?: string | null
+    translateTo?: string | null
+    sourceId?: string | null
+    savedPickId?: string | null
+    chapter?: number | null
+  }): Promise<string | null> {
+    if (!primaryVoice || !secondaryVoice) {
+      return "Select primary and secondary voices."
+    }
+    const wantWords =
+      wordTimestamps &&
+      (primaryVoice.modelId === QWEN_TTS_MODEL_ID ||
+        secondaryVoice.modelId === QWEN_TTS_MODEL_ID)
+    const result = await createHelperJob({
+      text: payload.text,
+      voiceId: primaryVoice.id,
+      engineVoiceId: primaryVoice.engineVoiceId,
+      modelId: primaryVoice.modelId,
+      sourceId: payload.sourceId ?? undefined,
+      savedPickId: payload.savedPickId ?? undefined,
+      chapter: payload.chapter ?? undefined,
+      playlistId: selectedPlaylistId,
+      wordTimestamps: wantWords,
+      bilingual: true,
+      secondaryVoiceId: secondaryVoice.id,
+      secondaryEngineVoiceId: secondaryVoice.engineVoiceId,
+      secondaryModelId: secondaryVoice.modelId,
+      secondaryText: payload.secondaryText ?? null,
+      translateTo: payload.translateTo ?? null,
     })
     if (!result.ok) return result.error
     setJobs((prev) => {
@@ -1061,40 +1168,26 @@ export function KitchenBoard({
       }
       setBatching(true)
       try {
-        const errA = await enqueueWithVoice(primaryVoice!, {
-          text: text.trim(),
-        })
-        if (errA) {
-          setSubmitError(errA)
+        if (useGoogleTranslate) {
+          const err = await enqueueBilingual({
+            text: text.trim(),
+            translateTo: secondaryLanguageCode,
+          })
+          if (err) setSubmitError(err)
           return
         }
-        let l2Text = useGoogleTranslate ? "" : secondaryText.trim()
+        const l2Text = secondaryText.trim()
         if (!l2Text) {
-          if (!useGoogleTranslate) {
-            setSubmitError(
-              "Paste L2 text, or enable Google Translate to translate from L1."
-            )
-            return
-          }
-          const translated = await helperTranslate({
-            text: text.trim(),
-            languageCode: secondaryLanguageCode,
-          })
-          if (!translated.ok) {
-            setSubmitError(`L2 translate failed: ${translated.error}`)
-            return
-          }
-          l2Text = translated.text
-          setTranslatePreview({
-            chapter: 0,
-            languageCode: secondaryLanguageCode,
-            text: l2Text,
-          })
+          setSubmitError(
+            "Paste L2 text, or enable Google Translate to translate from L1."
+          )
+          return
         }
-        const errB = await enqueueWithVoice(secondaryVoice!, {
-          text: l2Text,
+        const err = await enqueueBilingual({
+          text: text.trim(),
+          secondaryText: l2Text,
         })
-        if (errB) setSubmitError(errB)
+        if (err) setSubmitError(err)
       } finally {
         setBatching(false)
       }
@@ -1263,43 +1356,15 @@ export function KitchenBoard({
           title: primaryChapter.title,
           text: primaryChapter.text,
         })
-        const errA = await enqueueWithVoice(primaryVoice, {
+        const err = await enqueueBilingual({
           text: primaryChapter.text,
+          translateTo: secondaryLanguageCode,
           sourceId: selectedPick.sourceId,
           savedPickId: selectedPick.id,
           chapter: n,
         })
-        if (errA) {
-          setSubmitError(`Chapter ${n}: ${errA}`)
-          return
-        }
-        const translated = await helperTranslate({
-          text: primaryChapter.text,
-          languageCode: secondaryLanguageCode,
-        })
-        if (!translated.ok) {
-          setBatching(false)
-          setDualSkipPrompt({
-            chapter: n,
-            message: `Chapter ${n} L2 translate failed: ${translated.error}`,
-            resumeFrom: n + 1,
-            to,
-          })
-          return
-        }
-        setTranslatePreview({
-          chapter: n,
-          languageCode: secondaryLanguageCode,
-          text: translated.text,
-        })
-        const errB = await enqueueWithVoice(secondaryVoice, {
-          text: translated.text,
-          sourceId: selectedPick.sourceId,
-          savedPickId: selectedPick.id,
-          chapter: n,
-        })
-        if (errB) {
-          setSubmitError(`Chapter ${n}: ${errB}`)
+        if (err) {
+          setSubmitError(`Chapter ${n}: ${err}`)
           return
         }
       }
@@ -1531,14 +1596,15 @@ export function KitchenBoard({
             : state !== "connected"
               ? "Connect the helper to see installed-model voices."
               : primaryLanguageCode
-                ? `${primaryUsableVoices.length} voices for ${primaryLanguageCode}${
-                    dualLanguage ? " · L1" : selectedVoiceIds.length > 1
-                      ? ` · ${selectedVoiceIds.length} selected (mix)`
-                      : ""
-                  }`
+                ? `${primaryUsableVoices.length} voices for ${primaryLanguageCode}${dualLanguage
+                  ? " · L1"
+                  : mixVoices && selectedVoiceIds.length > 1
+                    ? ` · ${selectedVoiceIds.length} selected (mix)`
+                    : ""
+                }`
                 : dualLanguage
                   ? `${primaryUsableVoices.length} voices · L1`
-                  : selectedVoiceIds.length > 1
+                  : mixVoices && selectedVoiceIds.length > 1
                     ? `${primaryUsableVoices.length} voices · ${selectedVoiceIds.length} selected (mix)`
                     : `${primaryUsableVoices.length} voices ready`}
         </p>
@@ -1551,8 +1617,8 @@ export function KitchenBoard({
             data-testid="kitchen-voices-primary"
           >
             {primaryUsableVoices.length === 0 &&
-            state === "connected" &&
-            !modelsLoading ? (
+              state === "connected" &&
+              !modelsLoading ? (
               <p className="text-sm text-muted-foreground">
                 {primaryLanguageCode
                   ? `No installed voices match source language (${primaryLanguageCode}).`
@@ -1595,8 +1661,9 @@ export function KitchenBoard({
                     <span className="font-medium text-foreground">
                       {voice.name}
                       {!dualLanguage &&
-                      selectedVoiceIds.length > 1 &&
-                      selected
+                        mixVoices &&
+                        selectedVoiceIds.length > 1 &&
+                        selected
                         ? ` · Q${selectedVoiceIds.indexOf(voice.id) + 1}`
                         : null}
                     </span>
@@ -1677,8 +1744,8 @@ export function KitchenBoard({
               </p>
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
                 {secondaryUsableVoices.length === 0 &&
-                state === "connected" &&
-                !modelsLoading ? (
+                  state === "connected" &&
+                  !modelsLoading ? (
                   <p className="text-sm text-muted-foreground">
                     {secondaryLanguageCode
                       ? `No installed voices match second language (${secondaryLanguageCode}).`
@@ -1782,6 +1849,46 @@ export function KitchenBoard({
               {installing ? "Installing…" : `Install ${installInfo.modelName}`}
             </Button>
           </div>
+        ) : null}
+        {alignerNeeded ? (
+          <div
+            className="rounded-lg border border-border bg-muted/40 p-3"
+            data-testid="kitchen-aligner-install-prompt"
+          >
+            <p className="text-sm font-medium">
+              Install {QWEN_ALIGNER_MODEL.name}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Size: {formatModelSize(QWEN_ALIGNER_MODEL.sizeBytes)}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {QWEN_ALIGNER_MODEL.hardwareRequirements}
+            </p>
+            <Button
+              type="button"
+              className="mt-2"
+              disabled={installing || state !== "connected"}
+              onClick={() => void onInstallAligner()}
+            >
+              {installing
+                ? "Installing…"
+                : `Install ${QWEN_ALIGNER_MODEL.name}`}
+            </Button>
+          </div>
+        ) : null}
+        {usesQwenVoice ? (
+          <label
+            className="flex cursor-pointer items-center gap-2 text-sm"
+            data-testid="kitchen-word-timestamps"
+          >
+            <Checkbox
+              checked={wordTimestamps}
+              onCheckedChange={(checked) =>
+                setWordTimestamps(checked === true)
+              }
+            />
+            <span>Word-level timeline (ForcedAligner)</span>
+          </label>
         ) : null}
       </section>
 
@@ -1902,13 +2009,13 @@ export function KitchenBoard({
               dualLanguage
                 ? "Turn off dual language"
                 : dualUnavailableReason ??
-                  "Process the same chapters from a second language source"
+                "Process the same chapters from a second language source"
             }
             onClick={() => {
               if (!dualLanguage && !dualAvailable) {
                 setSubmitError(
                   dualUnavailableReason ??
-                    "Dual language is not available right now."
+                  "Dual language is not available right now."
                 )
                 return
               }
@@ -1924,6 +2031,53 @@ export function KitchenBoard({
             )}
           >
             Dual language
+          </button>
+          <button
+            type="button"
+            data-testid="kitchen-mix-voices"
+            aria-pressed={mixVoices}
+            aria-disabled={dualLanguage}
+            title={
+              dualLanguage
+                ? "Mix voices is not available with dual language"
+                : mixVoices
+                  ? "Turn off mix voices"
+                  : "Distribute chapters equally across selected voices"
+            }
+            onClick={() => enableMixVoices(!mixVoices)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-sm transition-colors",
+              mixVoices && !dualLanguage
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border text-muted-foreground hover:text-foreground",
+              dualLanguage && "opacity-50"
+            )}
+          >
+            Mix voices
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    role="img"
+                    data-testid="kitchen-mix-voices-info"
+                    aria-label="About mix voices"
+                    className="inline-flex"
+                    onClick={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={InformationCircleIcon}
+                  strokeWidth={2}
+                  className="size-3.5 opacity-80"
+                />
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs text-left">
+                Chapters are distributed equally across the voices you select.
+                Mix voices is not supported with dual language.
+              </TooltipContent>
+            </Tooltip>
           </button>
         </div>
         {!dualLanguage && dualUnavailableReason && sourceMode === "source" ? (
@@ -2093,7 +2247,7 @@ export function KitchenBoard({
                               const langs = selectableLanguages(site)
                               const code =
                                 primaryLanguageCode &&
-                                langs.some((l) => l.code === primaryLanguageCode)
+                                  langs.some((l) => l.code === primaryLanguageCode)
                                   ? primaryLanguageCode
                                   : defaultLanguageCode(site)
                               setPrimaryLanguageCode(code)
@@ -2214,14 +2368,13 @@ export function KitchenBoard({
                 <p className="text-xs text-muted-foreground">
                   {selectedPick.siteName}
                   {primaryLanguageCode
-                    ? ` · ${
-                        selectedPickSite
-                          ? languageLabel(
-                              selectedPickSite,
-                              primaryLanguageCode
-                            )
-                          : primaryLanguageCode
-                      }`
+                    ? ` · ${selectedPickSite
+                      ? languageLabel(
+                        selectedPickSite,
+                        primaryLanguageCode
+                      )
+                      : primaryLanguageCode
+                    }`
                     : ""}{" "}
                   · {selectedPick.lastChapter} chapters done
                 </p>
@@ -2688,8 +2841,8 @@ export function KitchenBoard({
                     const fill =
                       job.status === "running"
                         ? Math.round(
-                            Math.max(0, Math.min(1, job.progress)) * 100
-                          )
+                          Math.max(0, Math.min(1, job.progress)) * 100
+                        )
                         : 0
                     return (
                       <div
@@ -2718,7 +2871,7 @@ export function KitchenBoard({
                             </span>
                             <div className="flex flex-wrap items-center gap-1">
                               {job.status === "waiting" ||
-                              job.status === "running" ? (
+                                job.status === "running" ? (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -2740,7 +2893,7 @@ export function KitchenBoard({
                                 </Button>
                               ) : null}
                               {job.status === "failed" ||
-                              job.status === "cancelled" ? (
+                                job.status === "cancelled" ? (
                                 <Button
                                   type="button"
                                   size="sm"

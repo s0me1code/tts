@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import soundfile as sf
 
+from app.engines.common import (
+    SynthesisCancelled,
+    SynthesisResult,
+    UnknownVoiceError,
+)
 from app.models_registry import (
     KOKORO_HF_REPO,
     KOKORO_MODEL_ID,
@@ -40,22 +44,12 @@ _LANG_BY_PREFIX = {
 # (start_sec, end_sec, char_start, char_end), relative to the start of one part
 RawMark = tuple[float, float, int | None, int | None]
 
-
-class UnknownVoiceError(Exception):
-    def __init__(self, engine_voice_id: str) -> None:
-        self.engine_voice_id = engine_voice_id
-        super().__init__(f"unknown Kokoro voice: {engine_voice_id}")
-
-
-class SynthesisCancelled(Exception):
-    """Raised when a cooperative cancel is requested mid-run."""
-
-
-@dataclass
-class SynthesisResult:
-    path: Path
-    timeline: dict[str, Any]
-    timeline_path: Path | None
+__all__ = [
+    "UnknownVoiceError",
+    "SynthesisCancelled",
+    "SynthesisResult",
+    "synthesize",
+]
 
 
 def _voice_pack_path(root: Path, engine_voice_id: str) -> Path:

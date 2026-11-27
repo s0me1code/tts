@@ -11,7 +11,7 @@ import {
   helperProcessedAudioUrl,
   type HelperProcessedItem,
 } from "@/lib/helper"
-import { parseTimeline, type Timeline } from "@/lib/timeline"
+import { parseTimeline, sideAt, type Timeline } from "@/lib/timeline"
 
 export type PlayerQueueItem = {
   id: string
@@ -28,6 +28,8 @@ type ProcessedPlayerContextValue = {
   shell: PlayerShell
   chromeCollapsed: boolean
   playbackRate: number
+  /** Applied while a dual-language secondary side is speaking. */
+  secondaryPlaybackRate: number
   playing: boolean
   currentTime: number
   duration: number
@@ -50,6 +52,7 @@ type ProcessedPlayerContextValue = {
   ) => Promise<HelperProcessedItem | null>
   setChromeCollapsed: (collapsed: boolean) => void
   setPlaybackRate: (rate: number) => void
+  setSecondaryPlaybackRate: (rate: number) => void
   togglePlay: () => void
   seek: (time: number) => void
   close: () => void
@@ -88,7 +91,15 @@ export function PinnedPlayerProvider({
   const [shell, setShell] = React.useState<PlayerShell>("none")
   const [chromeCollapsed, setChromeCollapsed] = React.useState(false)
   const [playbackRate, setPlaybackRateState] = React.useState(1)
+  const [secondaryPlaybackRate, setSecondaryPlaybackRateState] =
+    React.useState(1)
   const [playing, setPlaying] = React.useState(false)
+  const timelineRef = React.useRef<Timeline | null>(null)
+  const playbackRateRef = React.useRef(playbackRate)
+  const secondaryPlaybackRateRef = React.useRef(secondaryPlaybackRate)
+  timelineRef.current = timeline
+  playbackRateRef.current = playbackRate
+  secondaryPlaybackRateRef.current = secondaryPlaybackRate
   const [currentTime, setCurrentTime] = React.useState(0)
   const [duration, setDuration] = React.useState(0)
   const audioRef = React.useRef<HTMLAudioElement | null>(null)
@@ -212,8 +223,34 @@ export function PinnedPlayerProvider({
 
   const setPlaybackRate = React.useCallback((rate: number) => {
     setPlaybackRateState(rate)
-    if (audioRef.current) audioRef.current.playbackRate = rate
+    const el = audioRef.current
+    const tl = timelineRef.current
+    if (!el) return
+    const side = tl ? sideAt(tl, el.currentTime) : undefined
+    if (side !== "secondary") el.playbackRate = rate
   }, [])
+
+  const setSecondaryPlaybackRate = React.useCallback((rate: number) => {
+    setSecondaryPlaybackRateState(rate)
+    const el = audioRef.current
+    const tl = timelineRef.current
+    if (!el) return
+    if (tl && sideAt(tl, el.currentTime) === "secondary") {
+      el.playbackRate = rate
+    }
+  }, [])
+
+  function applyRateForTime(time: number) {
+    const el = audioRef.current
+    const tl = timelineRef.current
+    if (!el) return
+    const side = tl ? sideAt(tl, time) : undefined
+    const next =
+      side === "secondary"
+        ? secondaryPlaybackRateRef.current
+        : playbackRateRef.current
+    if (el.playbackRate !== next) el.playbackRate = next
+  }
 
   // Keep a single audio element alive across aside ↔ detail.
   React.useEffect(() => {
@@ -227,8 +264,8 @@ export function PinnedPlayerProvider({
       el.load()
       void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false))
     }
-    el.playbackRate = playbackRate
-  }, [item, playbackRate])
+    applyRateForTime(el.currentTime || 0)
+  }, [item, playbackRate, secondaryPlaybackRate])
 
   // Claim inset aside only in aside shell. Do not wipe it otherwise —
   // create-playlist (and similar) may own the aside while audio continues.
@@ -258,6 +295,7 @@ export function PinnedPlayerProvider({
       shell,
       chromeCollapsed,
       playbackRate,
+      secondaryPlaybackRate,
       playing,
       currentTime,
       duration,
@@ -269,6 +307,7 @@ export function PinnedPlayerProvider({
       ensureDetailItem,
       setChromeCollapsed,
       setPlaybackRate,
+      setSecondaryPlaybackRate,
       togglePlay,
       seek,
       close,
@@ -282,6 +321,7 @@ export function PinnedPlayerProvider({
       shell,
       chromeCollapsed,
       playbackRate,
+      secondaryPlaybackRate,
       playing,
       currentTime,
       duration,
@@ -291,6 +331,7 @@ export function PinnedPlayerProvider({
       restoreAside,
       ensureDetailItem,
       setPlaybackRate,
+      setSecondaryPlaybackRate,
       togglePlay,
       seek,
       close,
@@ -306,9 +347,11 @@ export function PinnedPlayerProvider({
         className="hidden"
         preload="metadata"
         data-testid="reader-audio"
-        onTimeUpdate={(event) =>
-          setCurrentTime(event.currentTarget.currentTime)
-        }
+        onTimeUpdate={(event) => {
+          const time = event.currentTarget.currentTime
+          setCurrentTime(time)
+          applyRateForTime(time)
+        }}
         onLoadedMetadata={(event) =>
           setDuration(
             event.currentTarget.duration || item?.durationSeconds || 0

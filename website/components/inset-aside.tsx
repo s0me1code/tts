@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react"
 import { easeInOutTransition } from "@/lib/animation"
 import { cn } from "@/lib/utils"
 
-export type InsetAsideWidth = "default" | "reader"
+export type InsetAsideWidth = "default" | "reader" | "wide"
 
 type InsetAsideContextValue = {
   aside: React.ReactNode | null
@@ -66,8 +66,10 @@ function useInsetAsideContext() {
 
 export function InsetAsideOutlet() {
   const { aside, width } = useInsetAsideContext()
-  const basis = width === "reader" ? "33%" : "18%"
-  const minWidth = width === "reader" ? "20rem" : "18rem"
+  const basis =
+    width === "wide" ? "42%" : width === "reader" ? "33%" : "18%"
+  const minWidth =
+    width === "wide" ? "24rem" : width === "reader" ? "20rem" : "18rem"
 
   return (
     <AnimatePresence initial={false}>

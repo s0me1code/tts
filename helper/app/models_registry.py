@@ -11,6 +11,16 @@ from app.paths import model_dir
 KOKORO_MODEL_ID = "kokoro-82m"
 KOKORO_HF_REPO = "hexgrad/Kokoro-82M"
 
+QWEN_TTS_MODEL_ID = "qwen3-tts-0.6b"
+QWEN_TTS_HF_REPO = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+
+QWEN_ALIGNER_MODEL_ID = "qwen3-forcedaligner-0.6b"
+QWEN_ALIGNER_HF_REPO = "Qwen/Qwen3-ForcedAligner-0.6B"
+
+KNOWN_MODEL_IDS = frozenset(
+    {KOKORO_MODEL_ID, QWEN_TTS_MODEL_ID, QWEN_ALIGNER_MODEL_ID}
+)
+
 
 class ModelNotInstalledError(Exception):
     def __init__(self, model_id: str) -> None:
@@ -43,7 +53,7 @@ def list_installed() -> list[dict[str, str]]:
 
 
 def install_model(model_id: str) -> Path:
-    if model_id != KOKORO_MODEL_ID:
+    if model_id not in KNOWN_MODEL_IDS:
         raise ValueError(f"unknown model: {model_id}")
 
     target = model_dir(model_id)
@@ -51,7 +61,12 @@ def install_model(model_id: str) -> Path:
         return target
 
     target.mkdir(parents=True, exist_ok=True)
-    _download_kokoro(target)
+    if model_id == KOKORO_MODEL_ID:
+        _download_kokoro(target)
+    elif model_id == QWEN_TTS_MODEL_ID:
+        _download_hf_repo(QWEN_TTS_HF_REPO, target)
+    else:
+        _download_hf_repo(QWEN_ALIGNER_HF_REPO, target)
 
     with db() as conn:
         conn.execute(
@@ -87,4 +102,13 @@ def _download_kokoro(target: Path) -> None:
             "config.json",
             "voices/*.pt",
         ],
+    )
+
+
+def _download_hf_repo(repo_id: str, target: Path) -> None:
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        repo_id=repo_id,
+        local_dir=str(target),
     )

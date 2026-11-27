@@ -32,6 +32,8 @@ class Mark:
     end: float
     charStart: int | None
     charEnd: int | None
+    side: str | None = None
+    sentence: int | None = None
 
 
 @dataclass
@@ -45,19 +47,30 @@ class Timeline:
     granularity: Granularity
     parts: list[PartSpan] = field(default_factory=list)
     marks: list[Mark] = field(default_factory=list)
+    sentences: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        marks: list[dict[str, Any]] = []
+        for mark in self.marks:
+            payload = {
+                "part": mark.part,
+                "start": round(mark.start, 3),
+                "end": round(mark.end, 3),
+                "charStart": mark.charStart,
+                "charEnd": mark.charEnd,
+            }
+            if mark.side is not None:
+                payload["side"] = mark.side
+            if mark.sentence is not None:
+                payload["sentence"] = mark.sentence
+            marks.append(payload)
+        out: dict[str, Any] = {
             "granularity": self.granularity,
             "parts": [
                 {k: round(v, 3) for k, v in asdict(part).items()} for part in self.parts
             ],
-            "marks": [
-                {
-                    **asdict(mark),
-                    "start": round(mark.start, 3),
-                    "end": round(mark.end, 3),
-                }
-                for mark in self.marks
-            ],
+            "marks": marks,
         }
+        if self.sentences:
+            out["sentences"] = self.sentences
+        return out

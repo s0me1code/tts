@@ -575,6 +575,13 @@ export async function createHelperJob(input: {
   savedPickId?: string | null
   chapter?: number | null
   playlistId?: string | null
+  wordTimestamps?: boolean
+  bilingual?: boolean
+  secondaryVoiceId?: string | null
+  secondaryEngineVoiceId?: string | null
+  secondaryModelId?: string | null
+  secondaryText?: string | null
+  translateTo?: string | null
 }): Promise<{ ok: true; job: HelperJob } | { ok: false; error: string }> {
   try {
     const res = await fetch(`${HELPER_BASE_URL}/jobs`, {
@@ -589,6 +596,13 @@ export async function createHelperJob(input: {
         saved_pick_id: input.savedPickId ?? null,
         chapter: input.chapter ?? null,
         playlist_id: input.playlistId ?? null,
+        word_timestamps: input.wordTimestamps ?? false,
+        bilingual: input.bilingual ?? false,
+        secondary_voice_id: input.secondaryVoiceId ?? null,
+        secondary_engine_voice_id: input.secondaryEngineVoiceId ?? null,
+        secondary_model_id: input.secondaryModelId ?? null,
+        secondary_text: input.secondaryText ?? null,
+        translate_to: input.translateTo ?? null,
       }),
     })
     if (!res.ok) {
@@ -764,6 +778,10 @@ export type HelperProcessedItem = {
   sourceId: string | null
   savedPickId: string | null
   chapter: number | null
+  /** Dual-language: L2 paragraph texts aligned with blank-line L1 parts. */
+  translation: string[] | null
+  secondaryVoiceId: string | null
+  bilingual: boolean
 }
 
 export type HelperPlaylist = {
@@ -794,6 +812,27 @@ function parseProcessed(raw: unknown): HelperProcessedItem | null {
   const r = raw as Record<string, unknown>
   if (typeof r.id !== "string") return null
   if (typeof r.audio_path !== "string" || !r.audio_path) return null
+  let translation: string[] | null = null
+  if (Array.isArray(r.translation)) {
+    translation = r.translation.filter(
+      (part): part is string => typeof part === "string"
+    )
+  } else if (typeof r.translation === "string" && r.translation.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(r.translation)
+      if (Array.isArray(parsed)) {
+        translation = parsed.filter(
+          (part): part is string => typeof part === "string"
+        )
+      }
+    } catch {
+      translation = null
+    }
+  }
+  const bilingual =
+    r.bilingual === true ||
+    r.bilingual === 1 ||
+    (translation != null && translation.some((part) => part.trim().length > 0))
   return {
     id: r.id,
     text: typeof r.text === "string" ? r.text : "",
@@ -811,6 +850,10 @@ function parseProcessed(raw: unknown): HelperProcessedItem | null {
     sourceId: typeof r.source_id === "string" ? r.source_id : null,
     savedPickId: typeof r.saved_pick_id === "string" ? r.saved_pick_id : null,
     chapter: typeof r.chapter === "number" ? r.chapter : null,
+    translation,
+    secondaryVoiceId:
+      typeof r.secondary_voice_id === "string" ? r.secondary_voice_id : null,
+    bilingual,
   }
 }
 
@@ -1348,4 +1391,239 @@ export function preferredHelperDownload(): HelperDownload {
   if (ua.includes("windows")) return all[1]!
   if (ua.includes("mac")) return all[2]!
   return all[0]!
+}
+
+export type YoutubeAuthStatus = {
+  configured: boolean
+  connected: boolean
+  status: string
+  authUrl: string | null
+  error: string | null
+  channelTitle: string | null
+  hint: string | null
+}
+
+export type YoutubeExportStatus =
+  | "waiting"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+
+export type YoutubeExport = {
+  id: string
+  playlistId: string | null
+  runIds: string[]
+  style: Record<string, unknown>
+  title: string
+  description: string
+  status: YoutubeExportStatus
+  progress: number
+  error: string | null
+  videoPath: string | null
+  youtubeVideoId: string | null
+  youtubeUrl: string | null
+  createdAt: string | null
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+function parseYoutubeAuth(raw: unknown): YoutubeAuthStatus | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const r = raw as Record<string, unknown>
+  return {
+    configured: Boolean(r.configured),
+    connected: Boolean(r.connected),
+    status: typeof r.status === "string" ? r.status : "idle",
+    authUrl: typeof r.auth_url === "string" ? r.auth_url : null,
+    error: typeof r.error === "string" ? r.error : null,
+    channelTitle:
+      typeof r.channel_title === "string" ? r.channel_title : null,
+    hint: typeof r.hint === "string" ? r.hint : null,
+  }
+}
+
+function parseYoutubeExport(raw: unknown): YoutubeExport | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.id !== "string") return null
+  const statusRaw = typeof r.status === "string" ? r.status : "waiting"
+  const status: YoutubeExportStatus =
+    statusRaw === "running" ||
+    statusRaw === "succeeded" ||
+    statusRaw === "failed" ||
+    statusRaw === "cancelled" ||
+    statusRaw === "waiting"
+      ? statusRaw
+      : "waiting"
+  return {
+    id: r.id,
+    playlistId: typeof r.playlist_id === "string" ? r.playlist_id : null,
+    runIds: Array.isArray(r.run_ids)
+      ? r.run_ids.filter((id): id is string => typeof id === "string")
+      : [],
+    style:
+      typeof r.style === "object" && r.style !== null
+        ? (r.style as Record<string, unknown>)
+        : {},
+    title: typeof r.title === "string" ? r.title : "",
+    description: typeof r.description === "string" ? r.description : "",
+    status,
+    progress: typeof r.progress === "number" ? r.progress : 0,
+    error: typeof r.error === "string" ? r.error : null,
+    videoPath: typeof r.video_path === "string" ? r.video_path : null,
+    youtubeVideoId:
+      typeof r.youtube_video_id === "string" ? r.youtube_video_id : null,
+    youtubeUrl: typeof r.youtube_url === "string" ? r.youtube_url : null,
+    createdAt: typeof r.created_at === "string" ? r.created_at : null,
+    startedAt: typeof r.started_at === "string" ? r.started_at : null,
+    finishedAt: typeof r.finished_at === "string" ? r.finished_at : null,
+  }
+}
+
+export async function fetchYoutubeAuthStatus(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<YoutubeAuthStatus | null> {
+  try {
+    const res = await fetch(`${baseUrl}/youtube/auth`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    return parseYoutubeAuth(await res.json())
+  } catch {
+    return null
+  }
+}
+
+export async function startYoutubeAuth(
+  baseUrl: string = HELPER_BASE_URL
+): Promise<
+  { ok: true; status: YoutubeAuthStatus } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${baseUrl}/youtube/auth`, { method: "POST" })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `auth failed (${res.status})`),
+      }
+    }
+    const status = parseYoutubeAuth(await res.json())
+    if (!status) return { ok: false, error: "invalid auth response" }
+    return { ok: true, status }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "auth failed",
+    }
+  }
+}
+
+export async function disconnectYoutubeAuth(
+  baseUrl: string = HELPER_BASE_URL
+): Promise<
+  { ok: true; status: YoutubeAuthStatus } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${baseUrl}/youtube/auth`, { method: "DELETE" })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `disconnect failed (${res.status})`),
+      }
+    }
+    const status = parseYoutubeAuth(await res.json())
+    if (!status) return { ok: false, error: "invalid auth response" }
+    return { ok: true, status }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "disconnect failed",
+    }
+  }
+}
+
+export async function createYoutubeExport(
+  body: {
+    playlistId?: string | null
+    runIds: string[]
+    style: Record<string, unknown>
+    title: string
+    description?: string
+  },
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true; export: YoutubeExport } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${baseUrl}/youtube/exports`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        playlist_id: body.playlistId ?? null,
+        run_ids: body.runIds,
+        style: body.style,
+        title: body.title,
+        description: body.description ?? "",
+      }),
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `export failed (${res.status})`),
+      }
+    }
+    const item = parseYoutubeExport(await res.json())
+    if (!item) return { ok: false, error: "invalid export response" }
+    return { ok: true, export: item }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "export failed",
+    }
+  }
+}
+
+export async function fetchYoutubeExport(
+  exportId: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<YoutubeExport | null> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/youtube/exports/${encodeURIComponent(exportId)}`,
+      { method: "GET", cache: "no-store", signal }
+    )
+    if (!res.ok) return null
+    return parseYoutubeExport(await res.json())
+  } catch {
+    return null
+  }
+}
+
+export async function cancelYoutubeExport(
+  exportId: string,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true; export: YoutubeExport } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/youtube/exports/${encodeURIComponent(exportId)}/cancel`,
+      { method: "POST" }
+    )
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `cancel failed (${res.status})`),
+      }
+    }
+    const item = parseYoutubeExport(await res.json())
+    if (!item) return { ok: false, error: "invalid export response" }
+    return { ok: true, export: item }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "cancel failed",
+    }
+  }
 }

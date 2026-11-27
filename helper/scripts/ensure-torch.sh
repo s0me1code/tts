@@ -68,7 +68,7 @@ case "$VENDOR" in
   nvidia)
     echo "installing CUDA Torch…"
     uv pip uninstall -y torch torchvision torchaudio pytorch-triton-rocm 2>/dev/null || true
-    uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+    uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
     ;;
   amd)
     warn_groups
@@ -78,12 +78,12 @@ case "$VENDOR" in
     echo "installing ROCm Torch (AMD)…"
     uv pip uninstall -y torch torchvision torchaudio 2>/dev/null || true
     # Public wheels track ROCm 6.4; works with many ROCm 6.x/7.x host stacks for inference.
-    uv pip install torch torchvision --index-url https://download.pytorch.org/whl/rocm6.4
+    uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.4
     ;;
   *)
     echo "installing CPU Torch…"
     uv pip uninstall -y torch torchvision torchaudio pytorch-triton-rocm 2>/dev/null || true
-    uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+    uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
     ;;
 esac
 

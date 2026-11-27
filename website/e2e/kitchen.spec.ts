@@ -66,6 +66,26 @@ test.describe("Kitchen processing", () => {
     await expect(page.getByTestId("kitchen-error")).toContainText(/voice/i)
   })
 
+  test("mix voices toggle sits beside dual language with info", async ({
+    page,
+  }) => {
+    await page.goto("/kitchen")
+    await expect(page.getByTestId("kitchen-mix-voices")).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByTestId("kitchen-mix-voices-info")).toBeVisible()
+    await page.getByTestId("kitchen-mix-voices").click()
+    await expect(page.getByTestId("kitchen-mix-voices")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await page.getByTestId("kitchen-dual-language").click()
+    await expect(page.getByTestId("kitchen-mix-voices")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+  })
+
   test("dual language shows secondary lang and second voice list", async ({
     page,
   }) => {

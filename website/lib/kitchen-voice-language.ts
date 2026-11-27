@@ -18,6 +18,7 @@ const SOURCE_TO_VOICE_TAGS: Record<string, readonly string[]> = {
   de: ["German"],
   nl: ["Dutch"],
   ko: ["Korean"],
+  ru: ["Russian"],
 }
 
 /** Paste-mode language choices (also used when a site has no languages list). */
@@ -48,6 +49,7 @@ export const GOOGLE_TRANSLATE_LANGUAGE_OPTIONS: SourceLanguage[] = [
   { code: "de", label: "German" },
   { code: "nl", label: "Dutch" },
   { code: "ko", label: "Korean" },
+  { code: "ru", label: "Russian" },
 ]
 
 /** Kitchen → Google Translate target codes. */
@@ -63,6 +65,7 @@ export const TRANSLATE_TARGET_BY_CODE: Record<string, string> = {
   de: "de",
   nl: "nl",
   ko: "ko",
+  ru: "ru",
 }
 
 export function voiceTagsForSourceLanguage(

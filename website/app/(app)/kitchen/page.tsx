@@ -7,11 +7,13 @@ import {
   listVoiceCards,
   listVoiceInstallInfo,
   seedKokoroCatalog,
+  seedQwenCatalog,
 } from "@/db/voices"
 import { getOptionalAccount } from "@/lib/auth"
 
 export default async function Page() {
   await seedKokoroCatalog()
+  await seedQwenCatalog()
   const account = await getOptionalAccount()
   const [voices, installInfos] = await Promise.all([
     listVoiceCards(),

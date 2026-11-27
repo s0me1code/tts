@@ -21,6 +21,7 @@ TRANSLATE_TARGETS: dict[str, str] = {
     "de": "de",
     "nl": "nl",
     "ko": "ko",
+    "ru": "ru",
 }
 
 _ENDPOINT = "https://translate-pa.googleapis.com/v1/translateHtml"
@@ -84,19 +85,20 @@ def split_paragraphs(text: str) -> list[str]:
     return [p for p in parts if p] or ([text.strip()] if text.strip() else [])
 
 
-def translate_text(text: str, language_code: str) -> str:
-    """Translate plain text to the Kitchen language code; preserves paragraph breaks."""
+def translate_paragraphs(paragraphs: list[str], language_code: str) -> list[str]:
+    """Translate each paragraph; returns one string per input paragraph."""
     target = resolve_target(language_code)
-    if target == "en" and not any(
-        ord(c) > 127 for c in text
-    ):
-        # Already looks like Latin/English source targeting English — return as-is.
-        # Still allow en→en for consistency when caller wants a no-op.
-        pass
-    paragraphs = split_paragraphs(text)
     if not paragraphs:
-        return ""
+        return []
     out: list[str] = []
     for batch in _batches(paragraphs):
         out.extend(_translate_batch(batch, target))
-    return "\n\n".join(out)
+    return out
+
+
+def translate_text(text: str, language_code: str) -> str:
+    """Translate plain text to the Kitchen language code; preserves paragraph breaks."""
+    paragraphs = split_paragraphs(text)
+    if not paragraphs:
+        return ""
+    return "\n\n".join(translate_paragraphs(paragraphs, language_code))

@@ -2,7 +2,16 @@
 
 Local TTS helper: FastAPI + tray app for the packaged **prod** build.
 
-APIs: `/health`, `/hardware`, `/models`, `/jobs` (incl. pause/resume), `/storage/*`, `/voice-samples/*`, `/synthesize`.
+APIs: `/health`, `/hardware`, `/models`, `/jobs` (incl. pause/resume), `/storage/*`, `/voice-samples/*`, `/synthesize`, `/youtube/*` (caption video export).
+
+### YouTube export
+
+Requires system **ffmpeg** + **ffprobe**, and Google OAuth client credentials:
+
+- Env: `YOUTUBE_CLIENT_ID` + `YOUTUBE_CLIENT_SECRET`, or
+- File: `youtube-oauth-client.json` in the helper data directory (installed-app client JSON).
+
+Connect from the site (Playlists → Export to YouTube). Uploads are **unlisted** by default.
 
 ## Channels
 
@@ -20,7 +29,8 @@ cd helper
 uv venv --python 3.12 .venv
 source .venv/bin/activate
 uv pip install -r requirements.txt
-./scripts/ensure-torch.sh          # picks CUDA / ROCm / CPU wheel from the GPU
+./scripts/ensure-torch.sh          # picks CUDA / ROCm / CPU torch+torchaudio wheel
+./scripts/ensure-qwen.sh           # qwen-asr then qwen-tts --no-deps (transformers pin)
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
@@ -28,7 +38,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 ### Torch runtime (CPU / NVIDIA / AMD)
 
-Model weights (`kokoro-82m`) are the same for everyone. The **PyTorch wheel** must match the machine. `ensure-torch.sh` detects PCI vendor and installs:
+Installable model ids: `kokoro-82m`, `qwen3-tts-0.6b`, and optional `qwen3-forcedaligner-0.6b` (word timelines). The **PyTorch wheel** must match the machine. `ensure-torch.sh` detects PCI vendor and installs:
 
 | Machine | Wheel |
 |---|---|
@@ -51,7 +61,7 @@ On RDNA3 (e.g. RX 7600 / gfx1102), MIOpen's LSTM path hits `miopenStatusUnknownE
 ```bash
 cd helper
 source .venv/bin/activate
-python -m unittest tests.test_hardware tests.test_processing_runs -v
+python -m unittest tests.test_hardware tests.test_processing_runs tests.test_qwen3_engine -v
 python -m unittest tests.test_kokoro_models tests.test_jobs -v   # needs network + model download
 ```
 

@@ -18,6 +18,11 @@ export type KitchenSession = {
   selectedPickId: string | null
   selectedPlaylistId: string | null
   dualLanguage: boolean
+  /**
+   * Round-robin chapters across multiple selected voices.
+   * Mutually exclusive with dualLanguage.
+   */
+  mixVoices: boolean
   /** Dual second side mode (paste text vs same pick / source). */
   secondarySourceMode: KitchenSourceMode
   /** Language for primary side (pick or paste). */
@@ -42,6 +47,7 @@ const EMPTY: KitchenSession = {
   selectedPickId: null,
   selectedPlaylistId: null,
   dualLanguage: false,
+  mixVoices: false,
   secondarySourceMode: "source",
   primaryLanguageCode: null,
   secondaryLanguageCode: null,
@@ -94,6 +100,12 @@ export function loadKitchenSession(): KitchenSession {
       selectedPickId: asNullableString(r.selectedPickId),
       selectedPlaylistId: asNullableString(r.selectedPlaylistId),
       dualLanguage: r.dualLanguage === true,
+      // Older sessions with several voices were already mixing.
+      mixVoices:
+        r.mixVoices === true ||
+        (r.mixVoices !== false &&
+          r.dualLanguage !== true &&
+          selectedVoiceIds.length > 1),
       secondarySourceMode: isSourceMode(r.secondarySourceMode)
         ? r.secondarySourceMode
         : "source",
@@ -120,6 +132,7 @@ export function saveKitchenSession(session: KitchenSession): void {
       selectedPickId: session.selectedPickId,
       selectedPlaylistId: session.selectedPlaylistId,
       dualLanguage: session.dualLanguage,
+      mixVoices: session.mixVoices,
       secondarySourceMode: session.secondarySourceMode,
       primaryLanguageCode: session.primaryLanguageCode,
       secondaryLanguageCode: session.secondaryLanguageCode,

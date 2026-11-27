@@ -7,6 +7,7 @@ import { motion } from "motion/react"
 
 import { useSetInsetAside } from "@/components/inset-aside"
 import { usePinnedPlayer } from "@/components/processed/pinned-player"
+import { YoutubeExportAside } from "@/components/processed/youtube-export-aside"
 import { Button } from "@/components/ui/button"
 import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
@@ -51,6 +52,7 @@ export function BrowsePlaylists({
   const [tracks, setTracks] = React.useState<HelperPlaylistItem[]>([])
   const [error, setError] = React.useState<string | null>(null)
   const [newName, setNewName] = React.useState("")
+  const [exportMode, setExportMode] = React.useState(false)
 
   const sourceNameById = React.useMemo(() => {
     const map = new Map<string, string>()
@@ -79,6 +81,10 @@ export function BrowsePlaylists({
     void reload(controller.signal)
     return () => controller.abort()
   }, [state, reload])
+
+  React.useEffect(() => {
+    setExportMode(false)
+  }, [selectedId])
 
   React.useEffect(() => {
     if (!selectedId || state !== "connected") {
@@ -134,6 +140,9 @@ export function BrowsePlaylists({
         sourceId: track.sourceId,
         savedPickId: null,
         chapter: track.chapter,
+        translation: null,
+        secondaryVoiceId: null,
+        bilingual: false,
       },
       {
         sourceName: track.sourceId
@@ -167,6 +176,7 @@ export function BrowsePlaylists({
     if (playing) return
 
     if (!selected) {
+      setExportMode(false)
       setAside(
         <PlaylistEditorAside
           playlist={null}
@@ -194,8 +204,25 @@ export function BrowsePlaylists({
           onMoveTrack={async () => undefined}
           onPlayTrack={async () => undefined}
           onPlayAll={async () => undefined}
+          onExport={() => undefined}
           playingId={null}
         />
+      )
+      return () => {
+        if (!playingRef.current) setAside(null)
+      }
+    }
+
+    if (exportMode) {
+      setAside(
+        <YoutubeExportAside
+          playlist={selected}
+          tracks={tracks}
+          voiceNames={voiceNames}
+          sourceNameById={sourceNameById}
+          onClose={() => setExportMode(false)}
+        />,
+        { width: "wide" }
       )
       return () => {
         if (!playingRef.current) setAside(null)
@@ -214,6 +241,7 @@ export function BrowsePlaylists({
         voiceNames={voiceNames}
         sourceNameById={sourceNameById}
         playingId={null}
+        onExport={() => setExportMode(true)}
         onRename={async (name) => {
           const result = await updatePlaylist(selected.id, name)
           if (!result.ok) setError(result.error)
@@ -266,6 +294,7 @@ export function BrowsePlaylists({
     sourceNameById,
     playing,
     reload,
+    exportMode,
   ])
 
   return (
@@ -391,6 +420,7 @@ function PlaylistEditorAside({
   onMoveTrack,
   onPlayTrack,
   onPlayAll,
+  onExport,
   playingId,
   voiceNames,
   sourceNameById,
@@ -408,6 +438,7 @@ function PlaylistEditorAside({
   onMoveTrack: (runId: string, direction: -1 | 1) => Promise<void>
   onPlayTrack: (track: HelperPlaylistItem) => void
   onPlayAll: () => void
+  onExport: () => void
   playingId: string | null
   voiceNames: Record<string, string>
   sourceNameById: Map<string, string>
@@ -485,6 +516,16 @@ function PlaylistEditorAside({
               </Button>
               <Button
                 type="button"
+                size="sm"
+                variant="outline"
+                disabled={tracks.length === 0}
+                onClick={onExport}
+                data-testid="playlist-export-youtube"
+              >
+                Export to YouTube
+              </Button>
+              <Button
+                type="button"
                 variant="destructive"
                 size="sm"
                 onClick={() => void onDelete()}
@@ -519,6 +560,9 @@ function PlaylistEditorAside({
                       sourceId: track.sourceId,
                       savedPickId: null,
                       chapter: track.chapter,
+                      translation: null,
+                      secondaryVoiceId: null,
+                      bilingual: false,
                     },
                     {
                       sourceName: track.sourceId

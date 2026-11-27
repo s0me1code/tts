@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field
 from app.content import ContentError, fetch_chapter, search_novels
 from app.content.http import HttpError
 from app.translate import TranslationError, translate_text
-from app.engines.kokoro import UnknownVoiceError, synthesize
-from app.hardware import hardware_snapshot, set_force_cpu
+from app.engines.common import AlignerNotInstalledError, UnknownVoiceError
+from app.hardware import hardware_snapshot, set_force_cpu, resolve_selected, torch_device_for_backend
 from app.jobs import (
     JobValidationError,
     enqueue_job,
@@ -25,15 +25,20 @@ from app.jobs import (
     resume_queue,
     retry_job,
     stop_job,
+    synthesize_for_model,
 )
 from app.meta import helper_channel, helper_version
 from app.models_registry import (
+    KOKORO_MODEL_ID,
     ModelNotInstalledError,
     install_model,
     list_installed,
     uninstall_model,
 )
 from app import playlists as playlists_api
+from app import youtube_auth
+from app import youtube_export
+from app.caption_style import DEFAULT_STYLE, normalize_style
 from app.processing_runs import (
     delete_processing_run,
     get_processing_run,
@@ -76,6 +81,8 @@ class InstallBody(BaseModel):
 class SynthesizeBody(BaseModel):
     text: str = Field(min_length=1)
     engine_voice_id: str = Field(min_length=1)
+    model_id: str = KOKORO_MODEL_ID
+    word_timestamps: bool = False
 
 
 class ForceCpuBody(BaseModel):
@@ -91,6 +98,13 @@ class JobBody(BaseModel):
     saved_pick_id: str | None = None
     chapter: int | None = None
     playlist_id: str | None = None
+    word_timestamps: bool = False
+    bilingual: bool = False
+    secondary_voice_id: str | None = None
+    secondary_engine_voice_id: str | None = None
+    secondary_model_id: str | None = None
+    secondary_text: str | None = None
+    translate_to: str | None = None
 
 
 class ContentSearchBody(BaseModel):
@@ -154,18 +168,36 @@ def models_uninstall(model_id: str) -> dict[str, str]:
 
 @app.post("/synthesize")
 def synthesize_route(body: SynthesizeBody) -> dict[str, str]:
+    selected = resolve_selected()
+    device = torch_device_for_backend(selected["compute_backend"])
     try:
-        result = synthesize(body.text, body.engine_voice_id)
+        result = synthesize_for_model(
+            model_id=body.model_id,
+            text=body.text,
+            engine_voice_id=body.engine_voice_id,
+            device=device,
+            outfile_name=None,
+            should_cancel=None,
+            on_progress=None,
+            word_timestamps=body.word_timestamps,
+        )
     except ModelNotInstalledError as exc:
         raise HTTPException(
             status_code=409,
             detail={"error": "model_not_installed", "model_id": exc.model_id},
+        ) from exc
+    except AlignerNotInstalledError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "aligner_not_installed", "model_id": exc.model_id},
         ) from exc
     except UnknownVoiceError as exc:
         raise HTTPException(
             status_code=400,
             detail={"error": "unknown_voice", "engine_voice_id": exc.engine_voice_id},
         ) from exc
+    except JobValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "path": str(result.path),
         "timeline_path": str(result.timeline_path) if result.timeline_path else "",
@@ -242,6 +274,13 @@ def jobs_create(body: JobBody) -> dict:
             saved_pick_id=body.saved_pick_id,
             chapter=body.chapter,
             playlist_id=body.playlist_id,
+            word_timestamps=body.word_timestamps,
+            bilingual=body.bilingual,
+            secondary_voice_id=body.secondary_voice_id,
+            secondary_engine_voice_id=body.secondary_engine_voice_id,
+            secondary_model_id=body.secondary_model_id,
+            secondary_text=body.secondary_text,
+            translate_to=body.translate_to,
         )
     except JobValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -515,3 +554,77 @@ def voice_sample_install(body: VoiceSampleInstallBody) -> dict[str, str]:
         "kind": body.kind,
         "cached": "true" if already else "false",
     }
+
+
+class YoutubeExportBody(BaseModel):
+    playlist_id: str | None = None
+    run_ids: list[str] = Field(min_length=1)
+    style: dict | None = None
+    title: str = Field(min_length=1)
+    description: str = ""
+
+
+@app.get("/youtube/auth")
+def youtube_auth_status() -> dict:
+    return youtube_auth.auth_status()
+
+
+@app.post("/youtube/auth")
+def youtube_auth_start() -> dict:
+    try:
+        return youtube_auth.start_auth()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/youtube/auth")
+def youtube_auth_disconnect() -> dict:
+    youtube_auth.disconnect()
+    return youtube_auth.auth_status()
+
+
+@app.get("/youtube/style-default")
+def youtube_style_default() -> dict:
+    return {"style": DEFAULT_STYLE}
+
+
+@app.post("/youtube/exports")
+def youtube_exports_create(body: YoutubeExportBody) -> dict:
+    youtube_export.ensure_worker()
+    try:
+        style = normalize_style(body.style) if body.style is not None else None
+        return youtube_export.enqueue_export(
+            playlist_id=body.playlist_id,
+            run_ids=body.run_ids,
+            style=style,
+            title=body.title,
+            description=body.description,
+        )
+    except youtube_export.ExportValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/youtube/exports")
+def youtube_exports_list(limit: int = 50) -> dict:
+    youtube_export.ensure_worker()
+    return {"items": youtube_export.list_exports(limit=limit)}
+
+
+@app.get("/youtube/exports/{export_id}")
+def youtube_exports_get(export_id: str) -> dict:
+    youtube_export.ensure_worker()
+    item = youtube_export.get_export(export_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="export not found")
+    return item
+
+
+@app.post("/youtube/exports/{export_id}/cancel")
+def youtube_exports_cancel(export_id: str) -> dict:
+    youtube_export.ensure_worker()
+    item = youtube_export.cancel_export(export_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="export not found")
+    return item

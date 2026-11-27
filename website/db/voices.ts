@@ -6,6 +6,12 @@ import {
   KOKORO_MODEL_ID,
   KOKORO_SPEAKERS,
 } from "./kokoro-voices"
+import {
+  QWEN_ALIGNER_MODEL,
+  QWEN_MODEL,
+  QWEN_SPEAKERS,
+  QWEN_TTS_MODEL_ID,
+} from "./qwen-voices"
 import { models, tagGroups, tags, voiceTags, voices } from "./schema"
 import type {
   VoiceCard,
@@ -102,6 +108,126 @@ export async function seedKokoroCatalog(
         set: {
           name: speaker.name,
           modelId: KOKORO_MODEL_ID,
+          updatedAt: new Date(),
+        },
+      })
+      .returning()
+
+    if (!voice) throw new Error(`failed to upsert ${speaker.engineVoiceId}`)
+
+    await database
+      .insert(voiceTags)
+      .values([
+        {
+          voiceId: voice.id,
+          tagId: tagId(GENDER_GROUP.id, speaker.gender),
+        },
+        {
+          voiceId: voice.id,
+          tagId: tagId(LANGUAGE_GROUP.id, speaker.language),
+        },
+      ])
+      .onConflictDoNothing()
+  }
+}
+
+async function upsertCatalogModel(model: {
+  id: string
+  name: string
+  engine: string
+  sizeBytes: number
+  hardwareRequirements: string
+  downloadSource: string
+}): Promise<void> {
+  const database = db()
+  await database
+    .insert(models)
+    .values({
+      id: model.id,
+      name: model.name,
+      engine: model.engine,
+      sizeBytes: model.sizeBytes,
+      hardwareRequirements: model.hardwareRequirements,
+      downloadSource: model.downloadSource,
+    })
+    .onConflictDoUpdate({
+      target: models.id,
+      set: {
+        name: model.name,
+        engine: model.engine,
+        sizeBytes: model.sizeBytes,
+        hardwareRequirements: model.hardwareRequirements,
+        downloadSource: model.downloadSource,
+        updatedAt: new Date(),
+      },
+    })
+}
+
+/** Upserts Qwen3 TTS + ForcedAligner models, tags, and all speaker×language voices. */
+export async function seedQwenCatalog(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  const database = db()
+
+  if (!options.force) {
+    const existing = await database
+      .select({ id: voices.id })
+      .from(voices)
+      .where(eq(voices.modelId, QWEN_TTS_MODEL_ID))
+      .limit(1)
+    if (existing.length > 0) return
+  }
+
+  await upsertCatalogModel(QWEN_MODEL)
+  await upsertCatalogModel(QWEN_ALIGNER_MODEL)
+
+  for (const group of [GENDER_GROUP, LANGUAGE_GROUP]) {
+    await database
+      .insert(tagGroups)
+      .values(group)
+      .onConflictDoUpdate({
+        target: tagGroups.id,
+        set: { name: group.name },
+      })
+  }
+
+  const genderNames = [...new Set(QWEN_SPEAKERS.map((s) => s.gender))]
+  const languageNames = [...new Set(QWEN_SPEAKERS.map((s) => s.language))]
+
+  await database
+    .insert(tags)
+    .values([
+      ...genderNames.map((name) => ({
+        groupId: GENDER_GROUP.id,
+        name,
+      })),
+      ...languageNames.map((name) => ({
+        groupId: LANGUAGE_GROUP.id,
+        name,
+      })),
+    ])
+    .onConflictDoNothing()
+
+  const allTags = await database.select().from(tags)
+  const tagId = (groupId: string, name: string) => {
+    const hit = allTags.find((t) => t.groupId === groupId && t.name === name)
+    if (!hit) throw new Error(`missing tag ${groupId}/${name}`)
+    return hit.id
+  }
+
+  for (const speaker of QWEN_SPEAKERS) {
+    const [voice] = await database
+      .insert(voices)
+      .values({
+        name: speaker.name,
+        modelId: QWEN_TTS_MODEL_ID,
+        engineVoiceId: speaker.engineVoiceId,
+      })
+      .onConflictDoUpdate({
+        target: voices.engineVoiceId,
+        set: {
+          name: speaker.name,
+          modelId: QWEN_TTS_MODEL_ID,
           updatedAt: new Date(),
         },
       })

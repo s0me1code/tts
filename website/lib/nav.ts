@@ -51,6 +51,7 @@ export const navGroups: NavGroup[] = [
     match: (pathname) => pathname.startsWith("/processed"),
     items: [
       { title: "All", url: "/processed" },
+      { title: "Dual-reader", url: "/processed/dual-reader" },
       { title: "Playlists", url: "/processed/playlists" },
       { title: "Sources", url: "/processed/sources" },
     ],

@@ -69,6 +69,16 @@ def init_db() -> None:
             conn.execute("ALTER TABLE processing_runs ADD COLUMN chapter INTEGER")
         if "timeline_path" not in cols:
             conn.execute("ALTER TABLE processing_runs ADD COLUMN timeline_path TEXT")
+        if "translation" not in cols:
+            conn.execute("ALTER TABLE processing_runs ADD COLUMN translation TEXT")
+        if "secondary_voice_id" not in cols:
+            conn.execute(
+                "ALTER TABLE processing_runs ADD COLUMN secondary_voice_id TEXT"
+            )
+        if "bilingual" not in cols:
+            conn.execute(
+                "ALTER TABLE processing_runs ADD COLUMN bilingual INTEGER NOT NULL DEFAULT 0"
+            )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS playlists (
@@ -114,7 +124,49 @@ def init_db() -> None:
                 word_count INTEGER NOT NULL DEFAULT 0,
                 duration_seconds REAL,
                 processing_run_id TEXT,
-                timeline_path TEXT
+                timeline_path TEXT,
+                word_timestamps INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        job_cols = {
+            row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()
+        }
+        if "word_timestamps" not in job_cols:
+            conn.execute(
+                "ALTER TABLE jobs ADD COLUMN word_timestamps INTEGER NOT NULL DEFAULT 0"
+            )
+        for col, ddl in (
+            ("bilingual", "ALTER TABLE jobs ADD COLUMN bilingual INTEGER NOT NULL DEFAULT 0"),
+            ("secondary_voice_id", "ALTER TABLE jobs ADD COLUMN secondary_voice_id TEXT"),
+            (
+                "secondary_engine_voice_id",
+                "ALTER TABLE jobs ADD COLUMN secondary_engine_voice_id TEXT",
+            ),
+            ("secondary_model_id", "ALTER TABLE jobs ADD COLUMN secondary_model_id TEXT"),
+            ("secondary_text", "ALTER TABLE jobs ADD COLUMN secondary_text TEXT"),
+            ("translate_to", "ALTER TABLE jobs ADD COLUMN translate_to TEXT"),
+        ):
+            if col not in job_cols:
+                conn.execute(ddl)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS youtube_exports (
+                id TEXT PRIMARY KEY,
+                playlist_id TEXT,
+                run_ids TEXT NOT NULL,
+                style_json TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL,
+                progress REAL NOT NULL DEFAULT 0,
+                error TEXT,
+                video_path TEXT,
+                youtube_video_id TEXT,
+                youtube_url TEXT,
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                finished_at TEXT
             )
             """
         )

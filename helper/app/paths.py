@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-KINDS = ("text", "audio", "models", "voice-samples")
+KINDS = ("text", "audio", "models", "voice-samples", "exports")
 
 
 def data_dir() -> Path:
