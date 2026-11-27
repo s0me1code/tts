@@ -5,6 +5,7 @@ import Link from "next/link"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   AiAudioIcon,
+  Cancel01Icon,
   LinkSquare01Icon,
   PauseIcon,
   PlayIcon,
@@ -1796,6 +1797,26 @@ export function KitchenBoard({
             Source
           </SectionHeading>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {primaryLanguageCode ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="kitchen-source-clear"
+                disabled={batching || previewing}
+                onClick={() => {
+                  setPrimaryLanguageCode(null)
+                  setSubmitError(null)
+                }}
+              >
+                <HugeiconsIcon
+                  icon={Cancel01Icon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                />
+                Clear
+              </Button>
+            ) : null}
             {sourceMode === "source" ? (
               <Button
                 type="button"
@@ -1980,7 +2001,7 @@ export function KitchenBoard({
                 Language
               </Label>
               <Select
-                value={primaryLanguageCode ?? undefined}
+                value={primaryLanguageCode}
                 onValueChange={(next) => {
                   if (next == null) return
                   const code = String(next)
@@ -2130,7 +2151,7 @@ export function KitchenBoard({
                   Language
                 </Label>
                 <Select
-                  value={primaryLanguageCode ?? undefined}
+                  value={primaryLanguageCode}
                   onValueChange={(next) => {
                     if (next == null) return
                     const code = String(next)
@@ -2346,7 +2367,7 @@ export function KitchenBoard({
                 Language
               </Label>
               <Select
-                value={secondaryLanguageCode ?? undefined}
+                value={secondaryLanguageCode}
                 onValueChange={(next) => {
                   if (next == null) return
                   const code = String(next)
