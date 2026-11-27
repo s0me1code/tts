@@ -13,11 +13,9 @@ test.describe("Kitchen processing", () => {
     await expect(page.getByTestId("kitchen-queue")).toBeVisible()
     await expect(page.getByTestId("kitchen-player")).toBeVisible()
     await expect(page.getByTestId("kitchen-latest")).toBeVisible()
-    await expect(page.getByTestId("kitchen-device")).toBeVisible()
-    await expect(page.getByTestId("kitchen-voices-link")).toHaveAttribute(
-      "href",
-      "/"
-    )
+    await expect(page.getByTestId("helper-device")).toBeVisible()
+    await expect(page.getByTestId("kitchen-voices-collection")).toBeVisible()
+    await expect(page.getByTestId("kitchen-process")).toBeVisible()
     await expect(page.getByTestId("kitchen-source-link")).toHaveAttribute(
       "href",
       "/processed/sources"

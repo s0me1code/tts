@@ -7,6 +7,7 @@ export type KitchenSourceMode = "paste" | "source"
 
 export type KitchenSession = {
   selectedVoiceId: string | null
+  selectedCollectionId: string | null
   sourceMode: KitchenSourceMode
   selectedPickId: string | null
   selectedPlaylistId: string | null
@@ -16,6 +17,7 @@ const STORAGE_KEY = "tts.kitchen-session.v1"
 
 const EMPTY: KitchenSession = {
   selectedVoiceId: null,
+  selectedCollectionId: null,
   sourceMode: "paste",
   selectedPickId: null,
   selectedPlaylistId: null,
@@ -40,6 +42,10 @@ export function loadKitchenSession(): KitchenSession {
     return {
       selectedVoiceId:
         typeof r.selectedVoiceId === "string" ? r.selectedVoiceId : null,
+      selectedCollectionId:
+        typeof r.selectedCollectionId === "string"
+          ? r.selectedCollectionId
+          : null,
       sourceMode: isSourceMode(r.sourceMode) ? r.sourceMode : "paste",
       selectedPickId:
         typeof r.selectedPickId === "string" ? r.selectedPickId : null,
@@ -59,6 +65,7 @@ export function saveKitchenSession(session: KitchenSession): void {
     STORAGE_KEY,
     JSON.stringify({
       selectedVoiceId: session.selectedVoiceId,
+      selectedCollectionId: session.selectedCollectionId,
       sourceMode: session.sourceMode,
       selectedPickId: session.selectedPickId,
       selectedPlaylistId: session.selectedPlaylistId,

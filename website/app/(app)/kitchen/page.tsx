@@ -1,12 +1,18 @@
 import { KitchenBoard } from "@/components/kitchen/kitchen-board"
 import {
+  listCollectionsForPicker,
+  listMembershipByVoiceId,
+} from "@/db/collections"
+import {
   listVoiceCards,
   listVoiceInstallInfo,
   seedKokoroCatalog,
 } from "@/db/voices"
+import { getOptionalAccount } from "@/lib/auth"
 
 export default async function Page() {
   await seedKokoroCatalog()
+  const account = await getOptionalAccount()
   const [voices, installInfos] = await Promise.all([
     listVoiceCards(),
     listVoiceInstallInfo(),
@@ -15,7 +21,25 @@ export default async function Page() {
     installInfos.map((info) => [info.id, info])
   )
 
+  const [picker, membershipByVoiceId] = await Promise.all([
+    account
+      ? listCollectionsForPicker(account.id)
+      : Promise.resolve([]),
+    account ? listMembershipByVoiceId(account.id) : Promise.resolve({}),
+  ])
+
+  const collections = picker.map(({ id, name, isFavorites }) => ({
+    id,
+    name,
+    isFavorites,
+  }))
+
   return (
-    <KitchenBoard voices={voices} installByVoiceId={installByVoiceId} />
+    <KitchenBoard
+      voices={voices}
+      installByVoiceId={installByVoiceId}
+      collections={collections}
+      membershipByVoiceId={membershipByVoiceId}
+    />
   )
 }

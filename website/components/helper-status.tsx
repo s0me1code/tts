@@ -1,10 +1,26 @@
 "use client"
 
+import * as React from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { CpuIcon } from "@hugeicons/core-free-icons"
+
 import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import {
   HELPER_PROTOCOL_URL,
+  fetchHardware,
+  formatDeviceLabel,
   preferredHelperDownload,
+  setHelperForceCpu,
+  type HardwareSnapshot,
   type HelperConnectionState,
 } from "@/lib/helper"
 import { cn } from "@/lib/utils"
@@ -44,12 +60,63 @@ function openHelper() {
   window.location.href = HELPER_PROTOCOL_URL
 }
 
+function gpuDevice(hardware: HardwareSnapshot | null) {
+  return (
+    hardware?.available.find((device) => device.computeBackend !== "cpu") ??
+    null
+  )
+}
+
 /** Header: prod helper connection / install / update actions. */
 export function HelperStatus() {
   const { state, health } = useHelperStatus()
   const download = preferredHelperDownload()
   const needsAction =
     state === "not_found" || state === "dev_only" || state === "outdated"
+  const [hardware, setHardware] = React.useState<HardwareSnapshot | null>(null)
+  const [deviceOpen, setDeviceOpen] = React.useState(false)
+  const [savingDevice, setSavingDevice] = React.useState(false)
+
+  React.useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+
+    async function refresh() {
+      if (state !== "connected") {
+        if (!cancelled) setHardware(null)
+        return
+      }
+      const next = await fetchHardware(undefined, controller.signal)
+      if (!cancelled) setHardware(next)
+    }
+
+    void refresh()
+    const id = window.setInterval(() => void refresh(), 5_000)
+    return () => {
+      cancelled = true
+      controller.abort()
+      window.clearInterval(id)
+    }
+  }, [state])
+
+  const deviceLabel =
+    state === "connected"
+      ? formatDeviceLabel(hardware)
+      : state === "checking"
+        ? "Checking device…"
+        : "Device offline"
+  const gpu = gpuDevice(hardware)
+  const usingCpu = hardware?.forceCpu === true || hardware?.computeBackend === "cpu"
+
+  async function chooseDevice(forceCpu: boolean) {
+    setSavingDevice(true)
+    const next = await setHelperForceCpu(forceCpu)
+    setSavingDevice(false)
+    if (next) {
+      setHardware(next)
+      setDeviceOpen(false)
+    }
+  }
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
@@ -64,6 +131,50 @@ export function HelperStatus() {
         />
         {labelFor(state, health?.version ?? null)}
       </div>
+      <button
+        type="button"
+        className="inline-flex h-8 max-w-56 items-center truncate rounded-lg border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        data-testid="helper-device"
+        title={deviceLabel}
+        disabled={state !== "connected" || !hardware}
+        onClick={() => setDeviceOpen(true)}
+      >
+        {deviceLabel}
+      </button>
+      <Dialog open={deviceOpen} onOpenChange={setDeviceOpen}>
+        <DialogContent data-testid="helper-device-dialog">
+          <DialogHeader>
+            <DialogTitle>Compute device</DialogTitle>
+            <DialogDescription>
+              Choose whether Kitchen jobs run on the CPU or the available GPU.
+              Current: {formatDeviceLabel(hardware)}
+              {hardware?.forceCpu ? " (CPU forced)" : ""}.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="sm:justify-start">
+            <Button
+              type="button"
+              variant={usingCpu ? "default" : "outline"}
+              data-testid="helper-device-cpu"
+              disabled={savingDevice}
+              onClick={() => void chooseDevice(true)}
+            >
+              <HugeiconsIcon icon={CpuIcon} strokeWidth={2} data-icon="inline-start" />
+              Use CPU
+            </Button>
+            <Button
+              type="button"
+              variant={!usingCpu && gpu ? "default" : "outline"}
+              data-testid="helper-device-gpu"
+              disabled={savingDevice || !gpu}
+              onClick={() => void chooseDevice(false)}
+            >
+              Use GPU
+              {gpu ? ` · ${gpu.deviceName}` : ""}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {needsAction ? (
         <>
           <a

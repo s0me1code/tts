@@ -30,21 +30,24 @@ describe("kitchen-session", () => {
   it("returns empty defaults when nothing is stored", () => {
     expect(loadKitchenSession()).toEqual({
       selectedVoiceId: null,
+      selectedCollectionId: null,
       sourceMode: "paste",
       selectedPickId: null,
       selectedPlaylistId: null,
     })
   })
 
-  it("round-trips voice, mode, saved pick, and playlist", () => {
+  it("round-trips voice, collection, mode, saved pick, and playlist", () => {
     saveKitchenSession({
       selectedVoiceId: "voice-1",
+      selectedCollectionId: "col-fav",
       sourceMode: "source",
       selectedPickId: "pick-shadow",
       selectedPlaylistId: "pl-morning",
     })
     expect(loadKitchenSession()).toEqual({
       selectedVoiceId: "voice-1",
+      selectedCollectionId: "col-fav",
       sourceMode: "source",
       selectedPickId: "pick-shadow",
       selectedPlaylistId: "pl-morning",

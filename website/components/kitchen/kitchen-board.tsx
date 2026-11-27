@@ -3,11 +3,18 @@
 import * as React from "react"
 import Link from "next/link"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { LinkSquare01Icon } from "@hugeicons/core-free-icons"
+import {
+  AiAudioIcon,
+  LinkSquare01Icon,
+  PauseIcon,
+  PlayIcon,
+  ViewIcon,
+} from "@hugeicons/core-free-icons"
 
 import { SourceEditorAside } from "@/components/browse/source-editor-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { KitchenAddChooserAside } from "@/components/kitchen/kitchen-add-chooser-aside"
+import { KitchenMiniPlayer } from "@/components/kitchen/kitchen-mini-player"
 import { SavedPickAside } from "@/components/kitchen/saved-pick-aside"
 import { NewPlaylistAside } from "@/components/processed/new-playlist-aside"
 import { useProcessedPlayer } from "@/components/processed/pinned-player"
@@ -22,7 +29,11 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useHelperStatus } from "@/hooks/use-helper-status"
-import type { VoiceCard, VoiceInstallInfo } from "@/db/voice-types"
+import {
+  samplePlayerKey,
+  useVoiceSamplePlayer,
+} from "@/hooks/use-voice-sample-player"
+import type { VoiceCard, VoiceInstallInfo, VoiceSampleKind } from "@/db/voice-types"
 import {
   createHelperJob,
   fetchHardware,
@@ -30,14 +41,12 @@ import {
   fetchJobs,
   fetchPlaylists,
   fetchProcessed,
-  formatDeviceLabel,
   formatModelSize,
   helperFetchChapter,
   helperProcessedAudioUrl,
   installHelperModel,
   pauseHelperJobs,
   resumeHelperJobs,
-  setHelperForceCpu,
   stopHelperJob,
   type HardwareSnapshot,
   type HelperJob,
@@ -65,6 +74,36 @@ import { cn } from "@/lib/utils"
 
 const NONE_PLAYLIST = "__none__"
 const NEW_PLAYLIST = "__new__"
+const ALL_VOICES = "__all__"
+const GENDER_TAGS = ["Female", "Male"] as const
+
+type KitchenCollection = {
+  id: string
+  name: string
+  isFavorites: boolean
+}
+
+function voiceGender(voice: VoiceCard): string | null {
+  return (
+    voice.tags.find((t) =>
+      GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
+    ) ?? null
+  )
+}
+
+function voiceLanguage(voice: VoiceCard): string | null {
+  return (
+    voice.tags.find(
+      (t) => !GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
+    ) ?? null
+  )
+}
+
+function sampleKindFor(voice: VoiceCard): VoiceSampleKind | null {
+  if (voice.hasProcessedSample) return "processed"
+  if (voice.hasOriginalSample) return "original"
+  return null
+}
 
 type AsideMode =
   | { kind: "chooser" }
@@ -122,11 +161,16 @@ function SectionHeading({
 export function KitchenBoard({
   voices,
   installByVoiceId,
+  collections,
+  membershipByVoiceId,
 }: {
   voices: VoiceCard[]
   installByVoiceId: Record<string, VoiceInstallInfo>
+  collections: KitchenCollection[]
+  membershipByVoiceId: Record<string, string[]>
 }) {
   const { state } = useHelperStatus()
+  const samplePlayer = useVoiceSamplePlayer(state === "connected")
   const setAside = useSetInsetAside()
   const { openItem, releaseAside, restoreAside } = useProcessedPlayer()
   const [installedModelIds, setInstalledModelIds] = React.useState<Set<string>>(
@@ -136,6 +180,9 @@ export function KitchenBoard({
   const [selectedVoiceId, setSelectedVoiceId] = React.useState<string | null>(
     null
   )
+  const [selectedCollectionId, setSelectedCollectionId] = React.useState<
+    string | null
+  >(null)
   const [sourceMode, setSourceMode] = React.useState<KitchenSourceMode>("paste")
   const [text, setText] = React.useState("")
   const [userSources, setUserSources] = React.useState<ContentSource[]>([])
@@ -203,10 +250,21 @@ export function KitchenBoard({
     )
   }, [fromFilter, picksWithSites])
 
-  const usableVoices = React.useMemo(() => {
-    if (modelsLoading) return voices
+  const installedVoices = React.useMemo(() => {
+    if (modelsLoading || state !== "connected") return []
     return voices.filter((v) => installedModelIds.has(v.modelId))
-  }, [voices, installedModelIds, modelsLoading])
+  }, [voices, installedModelIds, modelsLoading, state])
+
+  const usableVoices = React.useMemo(() => {
+    if (!selectedCollectionId) return installedVoices
+    return installedVoices.filter((v) =>
+      (membershipByVoiceId[v.id] ?? []).includes(selectedCollectionId)
+    )
+  }, [installedVoices, membershipByVoiceId, selectedCollectionId])
+
+  const collectionSelectValue = selectedCollectionId ?? ALL_VOICES
+  const collectionSelectLabel =
+    collections.find((c) => c.id === selectedCollectionId)?.name ?? "All voices"
 
   React.useEffect(() => {
     const session = loadKitchenSession()
@@ -219,6 +277,13 @@ export function KitchenBoard({
       session.selectedVoiceId != null &&
       voices.some((v) => v.id === session.selectedVoiceId)
     setSelectedVoiceId(voiceOk ? session.selectedVoiceId : null)
+
+    const collectionOk =
+      session.selectedCollectionId != null &&
+      collections.some((c) => c.id === session.selectedCollectionId)
+    setSelectedCollectionId(
+      collectionOk ? session.selectedCollectionId : null
+    )
 
     const pickOk =
       session.selectedPickId != null &&
@@ -238,6 +303,14 @@ export function KitchenBoard({
       setSelectedVoiceId(null)
     }
   }, [hydrated, voices, selectedVoiceId])
+
+  // Drop a restored collection if it no longer exists.
+  React.useEffect(() => {
+    if (!hydrated || !selectedCollectionId) return
+    if (!collections.some((c) => c.id === selectedCollectionId)) {
+      setSelectedCollectionId(null)
+    }
+  }, [hydrated, collections, selectedCollectionId])
 
   // Drop a restored pick if the user removed it.
   React.useEffect(() => {
@@ -260,6 +333,7 @@ export function KitchenBoard({
     if (!hydrated) return
     saveKitchenSession({
       selectedVoiceId,
+      selectedCollectionId,
       sourceMode,
       selectedPickId,
       selectedPlaylistId,
@@ -267,6 +341,7 @@ export function KitchenBoard({
   }, [
     hydrated,
     selectedVoiceId,
+    selectedCollectionId,
     sourceMode,
     selectedPickId,
     selectedPlaylistId,
@@ -627,12 +702,6 @@ export function KitchenBoard({
     }
   }
 
-  async function onToggleForceCpu() {
-    if (!hardware) return
-    const next = await setHelperForceCpu(!hardware.forceCpu)
-    if (next) setHardware(next)
-  }
-
   const activeJobs = React.useMemo(
     () => jobs.filter((j) => j.status !== "succeeded"),
     [jobs]
@@ -693,9 +762,38 @@ export function KitchenBoard({
         className="flex min-h-0 flex-1 flex-col gap-3 md:pr-4"
         data-testid="kitchen-voices"
       >
-        <SectionHeading href="/" testId="kitchen-voices-link">
-          Voices
-        </SectionHeading>
+        <div className="grid gap-1.5">
+          <Select
+            value={collectionSelectValue}
+            onValueChange={(next) => {
+              if (next == null) return
+              const id = String(next)
+              setSelectedCollectionId(id === ALL_VOICES ? null : id)
+            }}
+          >
+            <SelectTrigger
+              data-testid="kitchen-voices-collection"
+              aria-label="Voice collection"
+              className="w-full font-heading text-sm font-medium"
+            >
+              <SelectValue placeholder="All voices">
+                {collectionSelectLabel}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent
+              align="start"
+              alignItemWithTrigger={false}
+              className="min-w-48"
+            >
+              <SelectItem value={ALL_VOICES}>All voices</SelectItem>
+              {collections.map((collection) => (
+                <SelectItem key={collection.id} value={collection.id}>
+                  {collection.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <p className="text-xs text-muted-foreground">
           {modelsLoading
             ? "Checking installed models…"
@@ -704,37 +802,71 @@ export function KitchenBoard({
               : `${usableVoices.length} voices ready`}
         </p>
         <div className="min-h-48 flex-1 space-y-2 overflow-y-auto">
-          {(state === "connected" ? usableVoices : voices.slice(0, 8)).map(
-            (voice) => {
-              const ready = installedModelIds.has(voice.modelId)
-              return (
+          {usableVoices.map((voice) => {
+            const gender = voiceGender(voice)
+            const language = voiceLanguage(voice)
+            const meta = [gender, language].filter(Boolean).join(" · ")
+            const kind = sampleKindFor(voice)
+            const sampleKey = kind ? samplePlayerKey(voice.id, kind) : null
+            const samplePlaying =
+              sampleKey != null &&
+              samplePlayer.playing &&
+              samplePlayer.activeKey === sampleKey
+            return (
+              <div
+                key={voice.id}
+                data-testid={`kitchen-voice-${voice.engineVoiceId}`}
+                className={cn(
+                  "flex w-full items-center gap-1 rounded-lg border transition-colors",
+                  selectedVoiceId === voice.id
+                    ? "border-primary bg-muted"
+                    : "border-border hover:bg-muted/50"
+                )}
+              >
                 <button
-                  key={voice.id}
                   type="button"
-                  data-testid={`kitchen-voice-${voice.engineVoiceId}`}
-                  onClick={() => setSelectedVoiceId(voice.id)}
-                  className={cn(
-                    "flex w-full flex-col gap-0.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
-                    selectedVoiceId === voice.id
-                      ? "border-primary bg-muted"
-                      : "border-border hover:bg-muted/50"
-                  )}
+                  className="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-2 text-left text-sm"
+                  onClick={() => {
+                    const alreadySelected = selectedVoiceId === voice.id
+                    setSelectedVoiceId(voice.id)
+                    if (!kind) return
+                    if (alreadySelected && samplePlaying) return
+                    void samplePlayer.play(voice.id, kind)
+                  }}
                 >
                   <span className="font-medium text-foreground">
                     {voice.name}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {voice.modelName}
-                    {state === "connected"
-                      ? ready
-                        ? " · installed"
-                        : " · needs install"
-                      : ""}
-                  </span>
+                  {meta ? (
+                    <span className="text-xs text-muted-foreground">{meta}</span>
+                  ) : null}
                 </button>
-              )
-            }
-          )}
+                {kind ? (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="mr-1.5 shrink-0"
+                    aria-label={
+                      samplePlaying
+                        ? `Pause ${voice.name} sample`
+                        : `Play ${voice.name} sample`
+                    }
+                    data-testid={`kitchen-voice-play-${voice.engineVoiceId}`}
+                    onClick={() => {
+                      setSelectedVoiceId(voice.id)
+                      void samplePlayer.toggle(voice.id, kind)
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={samplePlaying ? PauseIcon : PlayIcon}
+                      strokeWidth={2}
+                    />
+                  </Button>
+                ) : null}
+              </div>
+            )
+          })}
         </div>
         {selectedVoice && !modelInstalled && installInfo ? (
           <div
@@ -773,16 +905,47 @@ export function KitchenBoard({
           >
             Source
           </SectionHeading>
-          <p
-            className="text-xs text-muted-foreground"
-            data-testid="kitchen-device"
-          >
-            {formatDeviceLabel(hardware)}
-          </p>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {sourceMode === "source" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="kitchen-preview-chapter"
+                disabled={batching || previewing || !selectedPick}
+                onClick={() => void onPreviewChapter()}
+              >
+                <HugeiconsIcon
+                  icon={ViewIcon}
+                  strokeWidth={2}
+                  data-icon="inline-start"
+                />
+                {previewing ? "Previewing…" : "Preview"}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              data-testid="kitchen-process"
+              disabled={batching || previewing}
+              onClick={() =>
+                void (sourceMode === "paste"
+                  ? onSubmitPaste()
+                  : onSubmitChapters())
+              }
+            >
+              <HugeiconsIcon
+                icon={AiAudioIcon}
+                strokeWidth={2}
+                data-icon="inline-start"
+              />
+              {batching ? "Fetching…" : "Process"}
+            </Button>
+          </div>
         </div>
 
         <div
-          className="flex flex-wrap gap-2"
+          className="inline-flex w-fit rounded-lg border border-border bg-muted/40 p-0.5"
           data-testid="kitchen-source-mode"
           role="group"
           aria-label="Source mode"
@@ -797,12 +960,13 @@ export function KitchenBoard({
               key={value}
               type="button"
               data-testid={`kitchen-mode-${value}`}
+              aria-pressed={sourceMode === value}
               onClick={() => setSourceMode(value)}
               className={cn(
-                "rounded-md px-3 py-1.5 text-sm ring-1 transition-colors",
+                "rounded-md px-3 py-1 text-sm transition-colors",
                 sourceMode === value
-                  ? "bg-primary text-primary-foreground ring-primary"
-                  : "bg-muted/60 text-foreground/80 ring-transparent hover:bg-muted"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
               )}
             >
               {label}
@@ -820,6 +984,48 @@ export function KitchenBoard({
             ))}
           </div>
         ) : null}
+
+        <div className="grid gap-1.5" data-testid="kitchen-playlist">
+          <Label htmlFor="kitchen-playlist" className="text-xs text-muted-foreground">
+            Save to playlist
+          </Label>
+          <Select
+            value={playlistSelectValue}
+            onValueChange={(next) => {
+              if (next == null) return
+              const id = String(next)
+              if (id === NEW_PLAYLIST) {
+                setAsideMode({ kind: "new-playlist" })
+                return
+              }
+              setSelectedPlaylistId(id === NONE_PLAYLIST ? null : id)
+            }}
+          >
+            <SelectTrigger
+              id="kitchen-playlist"
+              data-testid="kitchen-playlist-trigger"
+              disabled={state !== "connected"}
+              className="w-full"
+            >
+              <SelectValue placeholder="No playlist">
+                {playlistSelectLabel}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent
+              align="start"
+              alignItemWithTrigger={false}
+              className="min-w-48"
+            >
+              <SelectItem value={NONE_PLAYLIST}>No playlist</SelectItem>
+              {playlists.map((playlist) => (
+                <SelectItem key={playlist.id} value={playlist.id}>
+                  {playlist.name}
+                </SelectItem>
+              ))}
+              <SelectItem value={NEW_PLAYLIST}>New playlist…</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
         {sourceMode === "paste" ? (
           <>
@@ -991,82 +1197,6 @@ export function KitchenBoard({
           </div>
         )}
 
-        <div className="grid gap-1.5" data-testid="kitchen-playlist">
-          <Label htmlFor="kitchen-playlist" className="text-xs text-muted-foreground">
-            Save to playlist
-          </Label>
-          <Select
-            value={playlistSelectValue}
-            onValueChange={(next) => {
-              if (next == null) return
-              const id = String(next)
-              if (id === NEW_PLAYLIST) {
-                setAsideMode({ kind: "new-playlist" })
-                return
-              }
-              setSelectedPlaylistId(id === NONE_PLAYLIST ? null : id)
-            }}
-          >
-            <SelectTrigger
-              id="kitchen-playlist"
-              data-testid="kitchen-playlist-trigger"
-              disabled={state !== "connected"}
-              className="w-full"
-            >
-              <SelectValue placeholder="No playlist">
-                {playlistSelectLabel}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent
-              align="start"
-              alignItemWithTrigger={false}
-              className="min-w-48"
-            >
-              <SelectItem value={NONE_PLAYLIST}>No playlist</SelectItem>
-              {playlists.map((playlist) => (
-                <SelectItem key={playlist.id} value={playlist.id}>
-                  {playlist.name}
-                </SelectItem>
-              ))}
-              <SelectItem value={NEW_PLAYLIST}>New playlist…</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            data-testid="kitchen-process"
-            disabled={batching || previewing}
-            onClick={() =>
-              void (sourceMode === "paste"
-                ? onSubmitPaste()
-                : onSubmitChapters())
-            }
-          >
-            {batching ? "Fetching…" : "Process"}
-          </Button>
-          {sourceMode === "source" ? (
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="kitchen-preview-chapter"
-              disabled={batching || previewing || !selectedPick}
-              onClick={() => void onPreviewChapter()}
-            >
-              {previewing ? "Previewing…" : "Preview"}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="kitchen-force-cpu"
-            disabled={state !== "connected" || !hardware}
-            onClick={() => void onToggleForceCpu()}
-          >
-            {hardware?.forceCpu ? "Using CPU (forced)" : "Force CPU"}
-          </Button>
-        </div>
         {submitError ? (
           <p className="text-sm text-destructive" data-testid="kitchen-error">
             {submitError}
@@ -1089,21 +1219,13 @@ export function KitchenBoard({
             Player
           </SectionHeading>
           {playingItem ? (
-            <>
-              <p className="text-sm font-medium text-foreground">
-                {playingVoiceName ?? "Processed audio"}
-              </p>
-              <p className="line-clamp-2 text-xs text-muted-foreground">
-                {playingItem.text}
-              </p>
-              <audio
-                key={playingItem.id}
-                controls
-                className="w-full"
-                src={helperProcessedAudioUrl(playingItem.id)}
-                data-testid="kitchen-player-audio"
-              />
-            </>
+            <KitchenMiniPlayer
+              itemId={playingItem.id}
+              title={itemTitle(playingItem)}
+              voiceName={playingVoiceName}
+              src={helperProcessedAudioUrl(playingItem.id)}
+              knownDuration={playingItem.durationSeconds}
+            />
           ) : (
             <p className="text-sm text-muted-foreground">
               Process text to hear the latest audio here.
