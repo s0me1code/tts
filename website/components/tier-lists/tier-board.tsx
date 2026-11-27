@@ -23,6 +23,10 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
+import {
+  FilterSelect,
+  VISIBILITY_OPTIONS,
+} from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
@@ -617,17 +621,12 @@ export function TierListEditor({
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor="tier-list-visibility">Visibility</Label>
-            <select
+            <FilterSelect
               id="tier-list-visibility"
               value={visibility}
-              onChange={(event) =>
-                setVisibility(event.target.value as Visibility)
-              }
-              className="h-9 rounded-4xl border border-border bg-input/30 px-3 text-sm"
-            >
-              <option value="private">Private</option>
-              <option value="public">Public</option>
-            </select>
+              onValueChange={(next) => setVisibility(next as Visibility)}
+              options={VISIBILITY_OPTIONS}
+            />
           </div>
           <Button
             type="button"

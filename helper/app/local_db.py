@@ -67,6 +67,30 @@ def init_db() -> None:
             conn.execute("ALTER TABLE processing_runs ADD COLUMN saved_pick_id TEXT")
         if "chapter" not in cols:
             conn.execute("ALTER TABLE processing_runs ADD COLUMN chapter INTEGER")
+        if "timeline_path" not in cols:
+            conn.execute("ALTER TABLE processing_runs ADD COLUMN timeline_path TEXT")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS playlists (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS playlist_items (
+                playlist_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (playlist_id, run_id),
+                FOREIGN KEY (playlist_id) REFERENCES playlists(id) ON DELETE CASCADE,
+                FOREIGN KEY (run_id) REFERENCES processing_runs(id) ON DELETE CASCADE
+            )
+            """
+        )
         conn.commit()
 
 

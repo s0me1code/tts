@@ -120,6 +120,26 @@ class ContentScrapeTest(unittest.TestCase):
         self.assertEqual(out["title"], "Chapter 1")
         self.assertIn("Once upon a time", out["text"])
 
+    def test_chapter_prefers_content_id_over_ad_wrapper(self) -> None:
+        """Novel Phoenix: outer d-chapter-content is ads; prose lives in #content."""
+        html = """
+        <html><body>
+          <h1>Chapter 1 - Solo Farming</h1>
+          <div id="chapter-container" class="d-chapter-content">
+            <div class="chapter-content"><iframe src="//ads.example"></iframe></div>
+            <div id="content" class="clearfix">
+              <p>Sigh… I’m exhausted… completely drained.</p>
+              <p>Despite his monthly salary barely reaching 2 million won.</p>
+            </div>
+          </div>
+        </body></html>
+        """
+        with patch("app.content.scrape_adapter.http_get_text", return_value=html):
+            out = fetch_chapter(PHOENIX, "solo-farming-in-the-tower", 1)
+        self.assertIn("exhausted", out["text"])
+        self.assertIn("2 million won", out["text"])
+        self.assertNotIn("ads.example", out["text"])
+
     def test_paste_rejected(self) -> None:
         with self.assertRaises(ContentError):
             search_novels({"family": "paste"}, "x")

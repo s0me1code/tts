@@ -21,9 +21,12 @@ from app.models_registry import (
     list_installed,
     uninstall_model,
 )
+from app import playlists as playlists_api
 from app.processing_runs import (
+    delete_processing_run,
     get_processing_run,
     list_processed,
+    read_timeline,
     voice_speed_sec_per_1k,
 )
 
@@ -37,7 +40,7 @@ app.add_middleware(
         "https://tts-some1code-projects.vercel.app",
         "https://tts-gamma-peach.vercel.app",
     ],
-    allow_methods=["GET", "POST", "DELETE", "PUT"],
+    allow_methods=["GET", "POST", "DELETE", "PUT", "PATCH"],
     allow_headers=["*"],
 )
 
@@ -120,7 +123,7 @@ def models_uninstall(model_id: str) -> dict[str, str]:
 @app.post("/synthesize")
 def synthesize_route(body: SynthesizeBody) -> dict[str, str]:
     try:
-        path = synthesize(body.text, body.engine_voice_id)
+        result = synthesize(body.text, body.engine_voice_id)
     except ModelNotInstalledError as exc:
         raise HTTPException(
             status_code=409,
@@ -131,7 +134,10 @@ def synthesize_route(body: SynthesizeBody) -> dict[str, str]:
             status_code=400,
             detail={"error": "unknown_voice", "engine_voice_id": exc.engine_voice_id},
         ) from exc
-    return {"path": str(path)}
+    return {
+        "path": str(result.path),
+        "timeline_path": str(result.timeline_path) if result.timeline_path else "",
+    }
 
 
 @app.get("/jobs")
@@ -218,9 +224,36 @@ def jobs_stop(job_id: str) -> dict:
         raise HTTPException(status_code=404, detail="job not found") from exc
 
 
+class PlaylistCreateBody(BaseModel):
+    name: str = Field(min_length=1)
+
+
+class PlaylistUpdateBody(BaseModel):
+    name: str = Field(min_length=1)
+
+
+class PlaylistItemBody(BaseModel):
+    run_id: str = Field(min_length=1)
+
+
+class PlaylistReorderBody(BaseModel):
+    run_ids: list[str]
+
+
 @app.get("/processed")
-def processed_list(limit: int = 20) -> dict:
+def processed_list(limit: int = 100) -> dict:
     return {"items": list_processed(limit=limit)}
+
+
+@app.get("/processed/{run_id}")
+def processed_get(run_id: str) -> dict:
+    run = get_processing_run(run_id)
+    if run is None or run.get("status") != "succeeded":
+        raise HTTPException(status_code=404, detail="processed item not found")
+    audio_path = run.get("audio_path")
+    if not isinstance(audio_path, str) or not audio_path:
+        raise HTTPException(status_code=404, detail="processed item not found")
+    return run
 
 
 @app.get("/processed/{run_id}/audio")
@@ -241,6 +274,101 @@ def processed_audio(run_id: str) -> FileResponse:
         media_type="audio/wav",
         filename=path.name,
     )
+
+
+@app.get("/processed/{run_id}/timeline")
+def processed_timeline(run_id: str) -> dict:
+    run = get_processing_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="processed item not found")
+    timeline = read_timeline(run_id)
+    if timeline is None:
+        raise HTTPException(status_code=404, detail="timeline not found")
+    return timeline
+
+
+@app.delete("/processed/{run_id}")
+def processed_delete(run_id: str) -> dict[str, str]:
+    if not delete_processing_run(run_id):
+        raise HTTPException(status_code=404, detail="processed item not found")
+    return {"id": run_id, "status": "deleted"}
+
+
+@app.get("/playlists")
+def playlists_list() -> dict:
+    return {"items": playlists_api.list_playlists()}
+
+
+@app.post("/playlists")
+def playlists_create(body: PlaylistCreateBody) -> dict:
+    try:
+        return playlists_api.create_playlist(name=body.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/playlists/{playlist_id}")
+def playlists_get(playlist_id: str) -> dict:
+    playlist = playlists_api.get_playlist(playlist_id)
+    if playlist is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    items = playlists_api.list_playlist_items(playlist_id) or []
+    return {**playlist, "items": items}
+
+
+@app.patch("/playlists/{playlist_id}")
+def playlists_update(playlist_id: str, body: PlaylistUpdateBody) -> dict:
+    try:
+        playlist = playlists_api.update_playlist(playlist_id, name=body.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if playlist is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    return playlist
+
+
+@app.delete("/playlists/{playlist_id}")
+def playlists_delete(playlist_id: str) -> dict[str, str]:
+    if not playlists_api.delete_playlist(playlist_id):
+        raise HTTPException(status_code=404, detail="playlist not found")
+    return {"id": playlist_id, "status": "deleted"}
+
+
+@app.get("/playlists/{playlist_id}/items")
+def playlists_items(playlist_id: str) -> dict:
+    items = playlists_api.list_playlist_items(playlist_id)
+    if items is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    return {"items": items}
+
+
+@app.post("/playlists/{playlist_id}/items")
+def playlists_add_item(playlist_id: str, body: PlaylistItemBody) -> dict:
+    try:
+        item = playlists_api.add_playlist_item(playlist_id, body.run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    return item
+
+
+@app.delete("/playlists/{playlist_id}/items/{run_id}")
+def playlists_remove_item(playlist_id: str, run_id: str) -> dict[str, str]:
+    if not playlists_api.remove_playlist_item(playlist_id, run_id):
+        raise HTTPException(status_code=404, detail="playlist item not found")
+    return {"playlist_id": playlist_id, "run_id": run_id, "status": "removed"}
+
+
+@app.put("/playlists/{playlist_id}/items")
+def playlists_reorder(playlist_id: str, body: PlaylistReorderBody) -> dict:
+    try:
+        items = playlists_api.reorder_playlist_items(playlist_id, body.run_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if items is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    return {"items": items}
 
 
 @app.get("/voices/{voice_id}/speed")

@@ -18,7 +18,7 @@ class _TextCollector(HTMLParser):
         self._skip = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in {"script", "style", "noscript"}:
+        if tag in {"script", "style", "noscript", "iframe"}:
             self._skip += 1
             return
         if self._skip:
@@ -27,7 +27,7 @@ class _TextCollector(HTMLParser):
             self._parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in {"script", "style", "noscript"} and self._skip:
+        if tag in {"script", "style", "noscript", "iframe"} and self._skip:
             self._skip -= 1
             return
         if self._skip:
@@ -55,21 +55,93 @@ def _html_to_text(html: str) -> str:
     return parser.text()
 
 
-def _extract_by_id_or_class(html: str, *, element_id: str | None = None, class_name: str | None = None) -> str | None:
-    if element_id:
-        pattern = rf'<[^>]+id=["\']?{re.escape(element_id)}["\']?[^>]*>(.*?)</(?:div|article|section)>'
-        match = re.search(pattern, html, flags=re.I | re.S)
-        if match:
-            return match.group(1)
-    if class_name:
-        pattern = (
-            rf'<[^>]+class=["\'][^"\']*\b{re.escape(class_name)}\b[^"\']*["\'][^>]*>'
-            rf"(.*?)</(?:div|article|section)>"
-        )
-        match = re.search(pattern, html, flags=re.I | re.S)
-        if match:
-            return match.group(1)
+def _extract_by_id(html: str, element_id: str) -> str | None:
+    """Match an element by id; use a depth-aware scan so nested divs don't truncate early."""
+    open_re = re.compile(
+        rf"<(div|article|section)([^>]*\sid=[\"']?{re.escape(element_id)}[\"']?[^>]*)>",
+        flags=re.I,
+    )
+    match = open_re.search(html)
+    if not match:
+        return None
+    tag = match.group(1).lower()
+    start = match.end()
+    depth = 1
+    pos = start
+    tag_re = re.compile(rf"</?{tag}\b[^>]*>", flags=re.I)
+    while depth > 0:
+        next_tag = tag_re.search(html, pos)
+        if not next_tag:
+            return html[start:]
+        token = next_tag.group(0)
+        if token.startswith("</"):
+            depth -= 1
+        elif not token.endswith("/>"):
+            depth += 1
+        pos = next_tag.end()
+        if depth == 0:
+            return html[start : next_tag.start()]
     return None
+
+
+def _extract_by_class(html: str, class_name: str) -> str | None:
+    """Exact class-token match (avoids matching `d-chapter-content` for `chapter-content`)."""
+    open_re = re.compile(
+        rf"<(div|article|section)([^>]*\sclass=[\"']([^\"']*)[\"'][^>]*)>",
+        flags=re.I,
+    )
+    for match in open_re.finditer(html):
+        classes = match.group(3).split()
+        if class_name not in classes:
+            continue
+        tag = match.group(1).lower()
+        start = match.end()
+        depth = 1
+        pos = start
+        tag_re = re.compile(rf"</?{tag}\b[^>]*>", flags=re.I)
+        while depth > 0:
+            next_tag = tag_re.search(html, pos)
+            if not next_tag:
+                return html[start:]
+            token = next_tag.group(0)
+            if token.startswith("</"):
+                depth -= 1
+            elif not token.endswith("/>"):
+                depth += 1
+            pos = next_tag.end()
+            if depth == 0:
+                return html[start : next_tag.start()]
+    return None
+
+
+def _extract_chapter_body(html: str) -> str | None:
+    """
+    Prefer real chapter text containers. Novel Phoenix puts prose in `#content`
+    inside `#chapter-container.d-chapter-content` (the outer box is mostly ads).
+    """
+    candidates: list[str] = []
+    for element_id in (
+        "chr-content",
+        "content",
+        "chapter-content",
+        "novel-content",
+    ):
+        found = _extract_by_id(html, element_id)
+        if found is not None:
+            candidates.append(found)
+    for class_name in ("chr-c", "chapter-content", "text-left"):
+        found = _extract_by_class(html, class_name)
+        if found is not None:
+            candidates.append(found)
+
+    best: str | None = None
+    best_len = 0
+    for body in candidates:
+        text = _html_to_text(body)
+        if len(text) > best_len:
+            best = body
+            best_len = len(text)
+    return best if best_len > 0 else None
 
 
 def search_scrape(adapter: dict[str, Any], query: str, page: int = 1) -> list[dict[str, str]]:
@@ -94,6 +166,8 @@ def search_scrape(adapter: dict[str, Any], query: str, page: int = 1) -> list[di
         if path_after.strip("/"):
             continue
         title = _html_to_text(inner) or slug.replace("-", " ").title()
+        # Keep only the first line of noisy search cards.
+        title = title.split("\n", 1)[0].strip() or slug.replace("-", " ").title()
         _ = urljoin(base + "/", href.lstrip("/"))
         seen.add(slug)
         results.append({"novelKey": slug, "title": title})
@@ -113,13 +187,8 @@ def fetch_scrape_chapter(
     url = build_scrape_chapter_url(adapter, slug, n)
     html = http_get_text(url)
 
-    body = (
-        _extract_by_id_or_class(html, element_id="chr-content")
-        or _extract_by_id_or_class(html, class_name="chr-c")
-        or _extract_by_id_or_class(html, class_name="chapter-content")
-        or _extract_by_id_or_class(html, element_id="chapter-content")
-    )
-    if not body:
+    body = _extract_chapter_body(html)
+    if body is None:
         raise ValueError(f"could not find chapter content at {urlparse(url).path}")
 
     text = _html_to_text(body)

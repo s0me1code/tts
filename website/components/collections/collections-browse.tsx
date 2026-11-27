@@ -8,6 +8,10 @@ import {
   updateCollectionAction,
 } from "@/app/collections/actions"
 import { Button } from "@/components/ui/button"
+import {
+  NamedFilterSelect,
+  VISIBILITY_OPTIONS,
+} from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { CollectionSummary } from "@/db/collections"
@@ -63,15 +67,12 @@ function CollectionCard({
           ) : null}
           <div className="flex flex-col gap-1">
             <Label htmlFor={`visibility-${collection.id}`}>Visibility</Label>
-            <select
+            <NamedFilterSelect
               id={`visibility-${collection.id}`}
               name="visibility"
               defaultValue={collection.visibility}
-              className="h-9 rounded-4xl border border-border bg-input/30 px-3 text-sm"
-            >
-              <option value="private">Private</option>
-              <option value="public">Public</option>
-            </select>
+              options={VISIBILITY_OPTIONS}
+            />
           </div>
           <Button type="submit" variant="outline" size="sm">
             Save
@@ -129,15 +130,12 @@ export function CollectionsBrowse({
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="new-collection-visibility">Visibility</Label>
-              <select
+              <NamedFilterSelect
                 id="new-collection-visibility"
                 name="visibility"
                 defaultValue="private"
-                className="h-9 rounded-4xl border border-border bg-input/30 px-3 text-sm"
-              >
-                <option value="private">Private</option>
-                <option value="public">Public</option>
-              </select>
+                options={VISIBILITY_OPTIONS}
+              />
             </div>
             <Button type="submit">Create</Button>
           </form>

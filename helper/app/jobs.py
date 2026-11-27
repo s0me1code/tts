@@ -169,7 +169,7 @@ def _run_job(job_id: str) -> None:
     started = time.perf_counter()
     try:
         try:
-            path = synthesize(
+            result = synthesize(
                 text,
                 engine_voice_id,
                 device=torch_device,
@@ -199,7 +199,7 @@ def _run_job(job_id: str) -> None:
                     device_name=device_name,
                 )
                 return
-            path = synthesize(
+            result = synthesize(
                 text,
                 engine_voice_id,
                 device="cpu",
@@ -208,6 +208,10 @@ def _run_job(job_id: str) -> None:
             )
 
         duration = time.perf_counter() - started
+        path = result.path
+        timeline_path = (
+            str(result.timeline_path) if result.timeline_path else None
+        )
         if cancel.is_set():
             _finish(
                 job_id,
@@ -217,6 +221,7 @@ def _run_job(job_id: str) -> None:
                 duration=duration,
                 backend=backend,
                 device_name=device_name,
+                timeline_path=timeline_path,
             )
             return
         _finish(
@@ -230,6 +235,7 @@ def _run_job(job_id: str) -> None:
             words=words,
             voice_id=voice_id,
             model_id=model_id,
+            timeline_path=timeline_path,
         )
     except ModelNotInstalledError as exc:
         duration = time.perf_counter() - started
@@ -301,6 +307,7 @@ def _finish(
     words: int | None = None,
     voice_id: str | None = None,
     model_id: str | None = None,
+    timeline_path: str | None = None,
 ) -> None:
     with _lock:
         job = _jobs[job_id]
@@ -311,6 +318,7 @@ def _finish(
         elif error:
             job["error"] = error
         job["audio_path"] = audio
+        job["timeline_path"] = timeline_path
         job["duration_seconds"] = duration
         if backend:
             job["compute_backend"] = backend
@@ -323,6 +331,7 @@ def _finish(
             words=words,
             voice_id=voice_id,
             model_id=model_id,
+            timeline_path=timeline_path,
         )
 
 
@@ -334,6 +343,7 @@ def _record_run(
     words: int | None = None,
     voice_id: str | None = None,
     model_id: str | None = None,
+    timeline_path: str | None = None,
 ) -> None:
     if job.get("processing_run_id"):
         return
@@ -349,6 +359,8 @@ def _record_run(
         finished_at=job.get("finished_at") or _now(),
         text=str(job.get("text") or "") or None,
         audio_path=str(job["audio_path"]) if job.get("audio_path") else None,
+        timeline_path=timeline_path
+        or (str(job["timeline_path"]) if job.get("timeline_path") else None),
         source_id=str(job["source_id"]) if job.get("source_id") else None,
         saved_pick_id=str(job["saved_pick_id"]) if job.get("saved_pick_id") else None,
         chapter=int(job["chapter"]) if job.get("chapter") is not None else None,

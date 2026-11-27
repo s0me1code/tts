@@ -2,6 +2,49 @@
 export const HELPER_BASE_URL =
   process.env.NEXT_PUBLIC_HELPER_URL ?? "http://127.0.0.1:8000"
 
+/** Turn a FastAPI/helper error body into a short user-facing string. */
+export function formatHelperErrorBody(
+  body: string,
+  fallback: string
+): string {
+  const trimmed = body.trim()
+  if (!trimmed) return fallback
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (typeof parsed === "object" && parsed !== null) {
+      const detail = (parsed as Record<string, unknown>).detail
+      if (typeof detail === "string" && detail.trim()) return detail.trim()
+      if (Array.isArray(detail)) {
+        const parts = detail
+          .map((entry) => {
+            if (typeof entry === "string") return entry
+            if (typeof entry === "object" && entry !== null) {
+              const msg = (entry as Record<string, unknown>).msg
+              return typeof msg === "string" ? msg : null
+            }
+            return null
+          })
+          .filter((part): part is string => Boolean(part))
+        if (parts.length > 0) return parts.join("; ")
+      }
+      if (typeof detail === "object" && detail !== null) {
+        const err = (detail as Record<string, unknown>).error
+        if (typeof err === "string" && err.trim()) return err.trim()
+      }
+    }
+  } catch {
+    // Not JSON — use the raw body.
+  }
+  return trimmed
+}
+
+async function readHelperError(
+  res: Response,
+  fallback: string
+): Promise<string> {
+  return formatHelperErrorBody(await res.text(), fallback)
+}
+
 /** Minimum prod helper version the site accepts. Keep in sync with helper/VERSION. */
 export const EXPECTED_HELPER_VERSION =
   process.env.NEXT_PUBLIC_HELPER_VERSION ?? "0.1.0"
@@ -173,8 +216,10 @@ export async function installHelperModel(
       signal,
     })
     if (!res.ok) {
-      const detail = await res.text()
-      return { ok: false, error: detail || `install failed (${res.status})` }
+      return {
+        ok: false,
+        error: await readHelperError(res, `install failed (${res.status})`),
+      }
     }
     const body: unknown = await res.json()
     if (typeof body !== "object" || body === null) {
@@ -208,8 +253,10 @@ export async function uninstallHelperModel(
       }
     )
     if (!res.ok) {
-      const detail = await res.text()
-      return { ok: false, error: detail || `uninstall failed (${res.status})` }
+      return {
+        ok: false,
+        error: await readHelperError(res, `uninstall failed (${res.status})`),
+      }
     }
     return { ok: true }
   } catch (err) {
@@ -432,7 +479,10 @@ export async function createHelperJob(input: {
       }),
     })
     if (!res.ok) {
-      return { ok: false, error: (await res.text()) || `job failed (${res.status})` }
+      return {
+        ok: false,
+        error: await readHelperError(res, `job failed (${res.status})`),
+      }
     }
     const job = parseJob(await res.json())
     if (!job) return { ok: false, error: "invalid job response" }
@@ -470,7 +520,7 @@ export async function helperSearchNovels(input: {
     if (!res.ok) {
       return {
         ok: false,
-        error: (await res.text()) || `search failed (${res.status})`,
+        error: await readHelperError(res, `search failed (${res.status})`),
       }
     }
     const body: unknown = await res.json()
@@ -515,7 +565,7 @@ export async function helperFetchChapter(input: {
     if (!res.ok) {
       return {
         ok: false,
-        error: (await res.text()) || `chapter failed (${res.status})`,
+        error: await readHelperError(res, `chapter failed (${res.status})`),
       }
     }
     const body: unknown = await res.json()
@@ -553,6 +603,7 @@ export type HelperProcessedItem = {
   voiceId: string
   modelId: string
   audioPath: string
+  timelinePath: string | null
   finishedAt: string | null
   wordCount: number
   durationSeconds: number | null
@@ -561,6 +612,29 @@ export type HelperProcessedItem = {
   sourceId: string | null
   savedPickId: string | null
   chapter: number | null
+}
+
+export type HelperPlaylist = {
+  id: string
+  name: string
+  createdAt: string
+  updatedAt: string
+  trackCount: number
+  totalDurationSeconds: number
+}
+
+export type HelperPlaylistItem = {
+  playlistId: string
+  runId: string
+  position: number
+  text: string
+  voiceId: string
+  modelId: string
+  durationSeconds: number | null
+  wordCount: number
+  sourceId: string | null
+  chapter: number | null
+  finishedAt: string | null
 }
 
 function parseProcessed(raw: unknown): HelperProcessedItem | null {
@@ -574,6 +648,7 @@ function parseProcessed(raw: unknown): HelperProcessedItem | null {
     voiceId: typeof r.voice_id === "string" ? r.voice_id : "",
     modelId: typeof r.model_id === "string" ? r.model_id : "",
     audioPath: r.audio_path,
+    timelinePath: typeof r.timeline_path === "string" ? r.timeline_path : null,
     finishedAt: typeof r.finished_at === "string" ? r.finished_at : null,
     wordCount: typeof r.word_count === "number" ? r.word_count : 0,
     durationSeconds:
@@ -587,10 +662,47 @@ function parseProcessed(raw: unknown): HelperProcessedItem | null {
   }
 }
 
+function parsePlaylist(raw: unknown): HelperPlaylist | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.id !== "string" || typeof r.name !== "string") return null
+  return {
+    id: r.id,
+    name: r.name,
+    createdAt: typeof r.created_at === "string" ? r.created_at : "",
+    updatedAt: typeof r.updated_at === "string" ? r.updated_at : "",
+    trackCount: typeof r.track_count === "number" ? r.track_count : 0,
+    totalDurationSeconds:
+      typeof r.total_duration_seconds === "number"
+        ? r.total_duration_seconds
+        : 0,
+  }
+}
+
+function parsePlaylistItem(raw: unknown): HelperPlaylistItem | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.run_id !== "string") return null
+  return {
+    playlistId: typeof r.playlist_id === "string" ? r.playlist_id : "",
+    runId: r.run_id,
+    position: typeof r.position === "number" ? r.position : 0,
+    text: typeof r.text === "string" ? r.text : "",
+    voiceId: typeof r.voice_id === "string" ? r.voice_id : "",
+    modelId: typeof r.model_id === "string" ? r.model_id : "",
+    durationSeconds:
+      typeof r.duration_seconds === "number" ? r.duration_seconds : null,
+    wordCount: typeof r.word_count === "number" ? r.word_count : 0,
+    sourceId: typeof r.source_id === "string" ? r.source_id : null,
+    chapter: typeof r.chapter === "number" ? r.chapter : null,
+    finishedAt: typeof r.finished_at === "string" ? r.finished_at : null,
+  }
+}
+
 export async function fetchProcessed(
   baseUrl: string = HELPER_BASE_URL,
   signal?: AbortSignal,
-  limit: number = 20
+  limit: number = 100
 ): Promise<HelperProcessedItem[] | null> {
   try {
     const res = await fetch(
@@ -610,12 +722,240 @@ export async function fetchProcessed(
   }
 }
 
+export async function fetchProcessedItem(
+  runId: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<HelperProcessedItem | null> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/processed/${encodeURIComponent(runId)}`,
+      { method: "GET", cache: "no-store", signal }
+    )
+    if (!res.ok) return null
+    return parseProcessed(await res.json())
+  } catch {
+    return null
+  }
+}
+
+export async function fetchProcessedTimeline(
+  runId: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<unknown | null> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/processed/${encodeURIComponent(runId)}/timeline`,
+      { method: "GET", cache: "no-store", signal }
+    )
+    if (!res.ok) return null
+    return await res.json()
+  } catch {
+    return null
+  }
+}
+
+export async function deleteProcessed(
+  runId: string,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/processed/${encodeURIComponent(runId)}`,
+      { method: "DELETE" }
+    )
+    if (!res.ok) {
+      return { ok: false, error: `Delete failed (${res.status})` }
+    }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: "Helper unreachable" }
+  }
+}
+
 /** Browser URL for a persisted processed WAV. */
 export function helperProcessedAudioUrl(
   runId: string,
   baseUrl: string = HELPER_BASE_URL
 ): string {
   return `${baseUrl}/processed/${encodeURIComponent(runId)}/audio`
+}
+
+export async function fetchPlaylists(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<HelperPlaylist[] | null> {
+  try {
+    const res = await fetch(`${baseUrl}/playlists`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const items = (body as Record<string, unknown>).items
+    if (!Array.isArray(items)) return null
+    return items
+      .map(parsePlaylist)
+      .filter((i): i is HelperPlaylist => i !== null)
+  } catch {
+    return null
+  }
+}
+
+export async function createPlaylist(
+  name: string,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true; playlist: HelperPlaylist } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${baseUrl}/playlists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    })
+    if (!res.ok) return { ok: false, error: `Create failed (${res.status})` }
+    const playlist = parsePlaylist(await res.json())
+    if (!playlist) return { ok: false, error: "Invalid playlist response" }
+    return { ok: true, playlist }
+  } catch {
+    return { ok: false, error: "Helper unreachable" }
+  }
+}
+
+export async function updatePlaylist(
+  playlistId: string,
+  name: string,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true; playlist: HelperPlaylist } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/playlists/${encodeURIComponent(playlistId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      }
+    )
+    if (!res.ok) return { ok: false, error: `Update failed (${res.status})` }
+    const playlist = parsePlaylist(await res.json())
+    if (!playlist) return { ok: false, error: "Invalid playlist response" }
+    return { ok: true, playlist }
+  } catch {
+    return { ok: false, error: "Helper unreachable" }
+  }
+}
+
+export async function deletePlaylist(
+  playlistId: string,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/playlists/${encodeURIComponent(playlistId)}`,
+      { method: "DELETE" }
+    )
+    if (!res.ok) return { ok: false, error: `Delete failed (${res.status})` }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: "Helper unreachable" }
+  }
+}
+
+export async function fetchPlaylistItems(
+  playlistId: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<HelperPlaylistItem[] | null> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/playlists/${encodeURIComponent(playlistId)}/items`,
+      { method: "GET", cache: "no-store", signal }
+    )
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const items = (body as Record<string, unknown>).items
+    if (!Array.isArray(items)) return null
+    return items
+      .map(parsePlaylistItem)
+      .filter((i): i is HelperPlaylistItem => i !== null)
+  } catch {
+    return null
+  }
+}
+
+export async function addToPlaylist(
+  playlistId: string,
+  runId: string,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/playlists/${encodeURIComponent(playlistId)}/items`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ run_id: runId }),
+      }
+    )
+    if (!res.ok) return { ok: false, error: `Add failed (${res.status})` }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: "Helper unreachable" }
+  }
+}
+
+export async function removeFromPlaylist(
+  playlistId: string,
+  runId: string,
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/playlists/${encodeURIComponent(playlistId)}/items/${encodeURIComponent(runId)}`,
+      { method: "DELETE" }
+    )
+    if (!res.ok) return { ok: false, error: `Remove failed (${res.status})` }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: "Helper unreachable" }
+  }
+}
+
+export async function reorderPlaylistItems(
+  playlistId: string,
+  runIds: string[],
+  baseUrl: string = HELPER_BASE_URL
+): Promise<{ ok: true; items: HelperPlaylistItem[] } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/playlists/${encodeURIComponent(playlistId)}/items`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ run_ids: runIds }),
+      }
+    )
+    if (!res.ok) return { ok: false, error: `Reorder failed (${res.status})` }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "Invalid reorder response" }
+    }
+    const items = (body as Record<string, unknown>).items
+    if (!Array.isArray(items)) {
+      return { ok: false, error: "Invalid reorder response" }
+    }
+    return {
+      ok: true,
+      items: items
+        .map(parsePlaylistItem)
+        .filter((i): i is HelperPlaylistItem => i !== null),
+    }
+  } catch {
+    return { ok: false, error: "Helper unreachable" }
+  }
 }
 
 export async function stopHelperJob(
@@ -629,7 +969,7 @@ export async function stopHelperJob(
     if (!res.ok) {
       return {
         ok: false,
-        error: (await res.text()) || `stop failed (${res.status})`,
+        error: await readHelperError(res, `stop failed (${res.status})`),
       }
     }
     const job = parseJob(await res.json())

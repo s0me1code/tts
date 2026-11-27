@@ -68,13 +68,14 @@ export function KitchenBoard({
   const [selectedVoiceId, setSelectedVoiceId] = React.useState<string | null>(
     null
   )
-  const [sourceMode, setSourceMode] =
-    React.useState<KitchenSourceMode>("paste")
+  const [sourceMode, setSourceMode] = React.useState<KitchenSourceMode>("paste")
   const [text, setText] = React.useState("")
   const [userSources, setUserSources] = React.useState<ContentSource[]>([])
   const [savedPicks, setSavedPicks] = React.useState<SavedPick[]>([])
   const [hydrated, setHydrated] = React.useState(false)
-  const [selectedPickId, setSelectedPickId] = React.useState<string | null>(null)
+  const [selectedPickId, setSelectedPickId] = React.useState<string | null>(
+    null
+  )
   const [fromOpen, setFromOpen] = React.useState(false)
   const [fromFilter, setFromFilter] = React.useState("")
   const [chapterFrom, setChapterFrom] = React.useState(1)
@@ -87,9 +88,14 @@ export function KitchenBoard({
   const [hardware, setHardware] = React.useState<HardwareSnapshot | null>(null)
   const [installing, setInstalling] = React.useState(false)
   const [batching, setBatching] = React.useState(false)
+  const [fetchPreview, setFetchPreview] = React.useState<{
+    chapter: number
+    title: string
+    text: string
+  } | null>(null)
+  const [previewing, setPreviewing] = React.useState(false)
 
-  const selectedVoice =
-    voices.find((v) => v.id === selectedVoiceId) ?? null
+  const selectedVoice = voices.find((v) => v.id === selectedVoiceId) ?? null
   const installInfo = selectedVoice
     ? (installByVoiceId[selectedVoice.id] ?? null)
     : null
@@ -97,10 +103,7 @@ export function KitchenBoard({
     ? installedModelIds.has(selectedVoice.modelId)
     : false
 
-  const sources = React.useMemo(
-    () => listSources(userSources),
-    [userSources]
-  )
+  const sources = React.useMemo(() => listSources(userSources), [userSources])
   const picksWithSites = React.useMemo(
     () => listSavedPicksWithSites(savedPicks, sources),
     [savedPicks, sources]
@@ -219,7 +222,9 @@ export function KitchenBoard({
         <KitchenAddChooserAside
           sites={sources}
           onClose={() => setAsideMode(null)}
-          onChoosePick={(site) => setAsideMode({ kind: "pick", sourceId: site.id })}
+          onChoosePick={(site) =>
+            setAsideMode({ kind: "pick", sourceId: site.id })
+          }
           onChooseNewSource={() => setAsideMode({ kind: "new-source" })}
         />
       )
@@ -237,7 +242,10 @@ export function KitchenBoard({
           site={pickSiteForAside}
           onClose={() => setAsideMode(null)}
           onSaved={(pick) => {
-            persistPicks((prev) => [...prev.filter((p) => p.id !== pick.id), pick])
+            persistPicks((prev) => [
+              ...prev.filter((p) => p.id !== pick.id),
+              pick,
+            ])
             setSelectedPickId(pick.id)
             setSourceMode("source")
             setAsideMode(null)
@@ -300,9 +308,7 @@ export function KitchenBoard({
         fetchProcessed(undefined, controller.signal),
       ])
       if (cancelled) return
-      setInstalledModelIds(
-        new Set((installed ?? []).map((m) => m.modelId))
-      )
+      setInstalledModelIds(new Set((installed ?? []).map((m) => m.modelId)))
       setHardware(hw)
       setJobs(jobList ?? [])
       setProcessed(processedList ?? [])
@@ -356,7 +362,8 @@ export function KitchenBoard({
   function voiceReadyError(): string | null {
     if (!selectedVoice) return "Select a voice first."
     if (!modelInstalled) return "Install the voice model before processing."
-    if (state !== "connected") return "Connect the local helper to process text."
+    if (state !== "connected")
+      return "Connect the local helper to process text."
     return null
   }
 
@@ -381,7 +388,65 @@ export function KitchenBoard({
       setSubmitError(result.error)
       return
     }
-    setJobs((prev) => [result.job, ...prev.filter((j) => j.id !== result.job.id)])
+    setJobs((prev) => [
+      result.job,
+      ...prev.filter((j) => j.id !== result.job.id),
+    ])
+  }
+
+  async function fetchChapterRangeMeta(): Promise<{
+    from: number
+    to: number
+  } | null> {
+    if (!selectedPick || !selectedPickSite) {
+      setSubmitError("Choose a Saved pick first.")
+      return null
+    }
+    if (
+      selectedPickSite.adapter.family !== "api" &&
+      selectedPickSite.adapter.family !== "scrape"
+    ) {
+      setSubmitError("This site cannot fetch chapters.")
+      return null
+    }
+    const from = Math.trunc(chapterFrom)
+    const to = Math.trunc(chapterTo)
+    if (
+      !Number.isFinite(from) ||
+      !Number.isFinite(to) ||
+      from < 1 ||
+      to < from
+    ) {
+      setSubmitError("Chapter range must satisfy 1 ≤ from ≤ to.")
+      return null
+    }
+    return { from, to }
+  }
+
+  async function onPreviewChapter() {
+    setSubmitError(null)
+    const range = await fetchChapterRangeMeta()
+    if (!range || !selectedPick || !selectedPickSite) return
+    setPreviewing(true)
+    try {
+      const chapter = await helperFetchChapter({
+        adapter: selectedPickSite.adapter as unknown as Record<string, unknown>,
+        novelKey: selectedPick.novelKey,
+        chapter: range.from,
+      })
+      if (!chapter.ok) {
+        setFetchPreview(null)
+        setSubmitError(`Chapter ${range.from}: ${chapter.error}`)
+        return
+      }
+      setFetchPreview({
+        chapter: range.from,
+        title: chapter.title,
+        text: chapter.text,
+      })
+    } finally {
+      setPreviewing(false)
+    }
   }
 
   async function onSubmitChapters() {
@@ -391,29 +456,17 @@ export function KitchenBoard({
       setSubmitError(ready)
       return
     }
-    if (!selectedPick || !selectedPickSite) {
-      setSubmitError("Choose a Saved pick first.")
-      return
-    }
-    if (
-      selectedPickSite.adapter.family !== "api" &&
-      selectedPickSite.adapter.family !== "scrape"
-    ) {
-      setSubmitError("This site cannot fetch chapters.")
-      return
-    }
-    const from = Math.trunc(chapterFrom)
-    const to = Math.trunc(chapterTo)
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from < 1 || to < from) {
-      setSubmitError("Chapter range must satisfy 1 ≤ from ≤ to.")
-      return
-    }
+    const range = await fetchChapterRangeMeta()
+    if (!range || !selectedPick || !selectedPickSite) return
 
     setBatching(true)
     try {
-      for (let n = from; n <= to; n++) {
+      for (let n = range.from; n <= range.to; n++) {
         const chapter = await helperFetchChapter({
-          adapter: selectedPickSite.adapter as unknown as Record<string, unknown>,
+          adapter: selectedPickSite.adapter as unknown as Record<
+            string,
+            unknown
+          >,
           novelKey: selectedPick.novelKey,
           chapter: n,
         })
@@ -421,6 +474,11 @@ export function KitchenBoard({
           setSubmitError(`Chapter ${n}: ${chapter.error}`)
           return
         }
+        setFetchPreview({
+          chapter: n,
+          title: chapter.title,
+          text: chapter.text,
+        })
         const result = await createHelperJob({
           text: chapter.text,
           voiceId: selectedVoice!.id,
@@ -746,6 +804,30 @@ export function KitchenBoard({
                 Pick a Saved novel or add a new one to process chapters x–y.
               </p>
             )}
+            {fetchPreview ? (
+              <div
+                className="flex min-h-40 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3"
+                data-testid="kitchen-fetch-preview"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">
+                      Fetched · ch {fetchPreview.chapter}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {fetchPreview.title}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-xs text-muted-foreground">
+                    {fetchPreview.text.split(/\s+/).filter(Boolean).length}{" "}
+                    words
+                  </p>
+                </div>
+                <pre className="max-h-56 overflow-y-auto rounded-md bg-background/60 p-2 text-xs leading-relaxed whitespace-pre-wrap text-foreground">
+                  {fetchPreview.text}
+                </pre>
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -753,13 +835,26 @@ export function KitchenBoard({
           <Button
             type="button"
             data-testid="kitchen-process"
-            disabled={batching}
+            disabled={batching || previewing}
             onClick={() =>
-              void (sourceMode === "paste" ? onSubmitPaste() : onSubmitChapters())
+              void (sourceMode === "paste"
+                ? onSubmitPaste()
+                : onSubmitChapters())
             }
           >
             {batching ? "Fetching…" : "Process"}
           </Button>
+          {sourceMode === "source" ? (
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="kitchen-preview-chapter"
+              disabled={batching || previewing || !selectedPick}
+              onClick={() => void onPreviewChapter()}
+            >
+              {previewing ? "Previewing…" : "Preview"}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -883,9 +978,7 @@ export function KitchenBoard({
                         void stopHelperJob(job.id).then((r) => {
                           if (r.ok) {
                             setJobs((prev) =>
-                              prev.map((j) =>
-                                j.id === r.job.id ? r.job : j
-                              )
+                              prev.map((j) => (j.id === r.job.id ? r.job : j))
                             )
                           }
                         })

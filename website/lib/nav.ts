@@ -52,7 +52,6 @@ export const navGroups: NavGroup[] = [
     items: [
       { title: "All", url: "/processed" },
       { title: "Playlists", url: "/processed/playlists" },
-      { title: "Play", url: "/processed/play" },
       { title: "Sources", url: "/processed/sources" },
     ],
   },

@@ -34,7 +34,7 @@ The website controls the helper. Users can also keep their content in the cloud,
 | Group | Pages |
 |---|---|
 | **Voices** | Browse Voices, Voice Collections, Browse Tier Lists, Create Tier List, Favorites |
-| **Processed** | All, Playlists, Play, Sources |
+| **Processed** | All, Playlists, Sources |
 | **Local** | Queue, Models, Storage |
 | **Account** | Profile and Account, Settings |
 
@@ -113,11 +113,13 @@ VoiceUsage: voice_id, source_id, count
 
 **Playlists**
 - Users group processed items into playlists.
+- Listening uses the same reading player as All (no separate Play tab).
 
-**Play**
-- Plays the processed audio.
-- Chapter navigation, speed control, and resume where the user left off.
-- Shows the text and reads it **sentence by sentence** along with the audio. This depends on timestamps being stored when the audio is generated.
+**Listening (Reader)**
+- Plays processed audio from a 33% aside (or the item detail page).
+- Speed control and foldable chrome.
+- Shows the chapter text and highlights **word by word** or **sentence by sentence** from timestamps stored when audio is generated.
+- Click a word/sentence to seek. Old runs without a timeline still play with plain text.
 
 **Sources**
 - The list of supported websites that content can be fetched from, in the same spirit as Mihon (Tachiyomi) sources.

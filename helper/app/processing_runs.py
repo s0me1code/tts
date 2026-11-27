@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from app.local_db import db
@@ -27,6 +29,7 @@ def insert_processing_run(
     run_id: str | None = None,
     text: str | None = None,
     audio_path: str | None = None,
+    timeline_path: str | None = None,
     source_id: str | None = None,
     saved_pick_id: str | None = None,
     chapter: int | None = None,
@@ -42,8 +45,8 @@ def insert_processing_run(
             INSERT INTO processing_runs (
                 id, voice_id, model_id, word_count, duration_seconds,
                 compute_backend, device_name, status, started_at, finished_at,
-                text, audio_path, source_id, saved_pick_id, chapter
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                text, audio_path, timeline_path, source_id, saved_pick_id, chapter
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rid,
@@ -58,6 +61,7 @@ def insert_processing_run(
                 finished,
                 text,
                 audio_path,
+                timeline_path,
                 source_id,
                 saved_pick_id,
                 chapter,
@@ -77,9 +81,9 @@ def get_processing_run(run_id: str) -> dict[str, Any] | None:
     return dict(row)
 
 
-def list_processed(*, limit: int = 20) -> list[dict[str, Any]]:
+def list_processed(*, limit: int = 100) -> list[dict[str, Any]]:
     """Succeeded runs with audio, newest finished first."""
-    cap = max(1, min(int(limit), 100))
+    cap = max(1, min(int(limit), 500))
     with db() as conn:
         rows = conn.execute(
             """
@@ -93,6 +97,45 @@ def list_processed(*, limit: int = 20) -> list[dict[str, Any]]:
             (cap,),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def read_timeline(run_id: str) -> dict[str, Any] | None:
+    run = get_processing_run(run_id)
+    if run is None:
+        return None
+    path_raw = run.get("timeline_path")
+    if not isinstance(path_raw, str) or not path_raw:
+        return None
+    path = Path(path_raw)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return data
+
+
+def delete_processing_run(run_id: str) -> bool:
+    """Delete a run and its audio/timeline files. Returns False if missing."""
+    run = get_processing_run(run_id)
+    if run is None:
+        return False
+    for key in ("audio_path", "timeline_path"):
+        raw = run.get(key)
+        if isinstance(raw, str) and raw:
+            path = Path(raw)
+            if path.is_file():
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+    with db() as conn:
+        conn.execute("DELETE FROM playlist_items WHERE run_id = ?", (run_id,))
+        conn.execute("DELETE FROM processing_runs WHERE id = ?", (run_id,))
+    return True
 
 
 def voice_speed_sec_per_1k(

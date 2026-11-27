@@ -61,9 +61,11 @@ class KokoroModelTest(unittest.TestCase):
 
     def test_04_synthesize_writes_audio(self) -> None:
         out = synthesize("Hello from Kokoro.", "af_heart", outfile_name="probe.wav")
-        self.assertTrue(out.is_file())
-        self.assertGreater(out.stat().st_size, 1000)
-        self.assertEqual(out.parent.name, "audio")
+        self.assertTrue(out.path.is_file())
+        self.assertGreater(out.path.stat().st_size, 1000)
+        self.assertEqual(out.path.parent.name, "audio")
+        self.assertIn(out.timeline.get("granularity"), {"word", "sentence"})
+        self.assertTrue(out.timeline_path and out.timeline_path.is_file())
 
     def test_05_unknown_voice_fails_clearly(self) -> None:
         with self.assertRaises(UnknownVoiceError) as ctx:

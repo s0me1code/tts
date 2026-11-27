@@ -7,6 +7,10 @@ import {
 } from "@/app/collections/actions"
 import { useSetBreadcrumbPage } from "@/components/breadcrumb-page"
 import { Button } from "@/components/ui/button"
+import {
+  NamedFilterSelect,
+  VISIBILITY_OPTIONS,
+} from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { CollectionDetail } from "@/db/collections"
@@ -53,15 +57,12 @@ export function CollectionDetailView({
             ) : null}
             <div className="flex flex-col gap-1">
               <Label htmlFor="collection-visibility">Visibility</Label>
-              <select
+              <NamedFilterSelect
                 id="collection-visibility"
                 name="visibility"
                 defaultValue={collection.visibility}
-                className="h-9 rounded-4xl border border-border bg-input/30 px-3 text-sm"
-              >
-                <option value="private">Private</option>
-                <option value="public">Public</option>
-              </select>
+                options={VISIBILITY_OPTIONS}
+              />
             </div>
             <Button type="submit" variant="outline">
               Save
