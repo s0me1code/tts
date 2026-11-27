@@ -60,7 +60,8 @@ Confirmed contents: helper status (connected, not running, or not installed, wit
 - **Usage by source:** a **pie chart** showing how the usage splits across sources (for example, used for "source 1" X times and for "source 2" Y times).
 - **Estimated processing time on the user's own machine** (see the helper's benchmarking in section 4).
 - The community data above (performance score, reviews, usage count, and usage chart) is only visible to users who have opted in to share their own data (see section 3).
-- Two audio samples: the **original** sample of the voice, and a **processed sample** where the voice reads a sample text.
+- Audio samples on voice detail: a **processed sample** (the voice reading a fixed sample phrase) when seeded, and an **original sample** only when that model/voice has one. Some engines (for example Kokoro) have no original; the UI hides that row.
+- Sample bytes are curated in R2 (Postgres stores object keys). With the local helper connected, playback prefers files under helper `voice-samples/{voice_id}-{kind}.mp3`, installing from the site stream URL on miss. Without the helper, the site streams from R2.
 - Model details (size and hardware requirements). These appear in the detail view only.
 - If the model is not installed, picking the voice prompts the user to install it, showing size and requirements first.
 
@@ -96,13 +97,17 @@ Confirmed contents: helper status (connected, not running, or not installed, wit
 TagGroup:  id, name
 Tag:       id, group_id, name
 Voice:     id, name, speed, performance_score (calculated),
-           original_sample, processed_sample, model_id
+           original_sample_key (nullable R2 key),
+           processed_sample_key (nullable R2 key until seeded),
+           model_id
 VoiceTag:  voice_id, tag_id
 TierList:  id, user_id, name, visibility (private or public)
 TierEntry: tier_list_id, voice_id, tier
 Review:    id, voice_id, user_id, text
 VoiceUsage: voice_id, source_id, count
 ```
+
+Sample audio lives in Cloudflare R2 (`tts-audio`). Postgres stores object keys. Browse Voices streams them through the website (private bucket). Processed samples use one shared phrase for every curated voice of an engine; originals are optional per voice.
 
 **Speed** is calculated, not typed in. It is the total processing seconds divided by the total words, shown as seconds per 1,000 words (for example, "5 sec per 1k words").
 
@@ -141,8 +146,9 @@ VoiceUsage: voice_id, source_id, count
 - A natural place to show helper and hardware status (GPU, VRAM, free disk space).
 
 **Storage**
-- What is stored locally and what is in the cloud, and the space used.
-- Moving items between local and cloud.
+- Local inventory of this computer’s helper disk: processed audio/text, model totals, and cached voice samples under `voice-samples/`.
+- Shows space used per kind; delete local processed runs; clear local voice-sample files (catalog/R2 keys stay; play can reinstall).
+- Moving user processed items between local and cloud (location / visibility) is planned later — not in the current local-inventory slice.
 
 ### 2.7 Group: Account
 
@@ -173,7 +179,7 @@ Users do not install Postgres. The product database is hosted, and only the webs
 | Store | What it holds |
 |---|---|
 | **Hosted Postgres** | Records that must exist when this computer is off: accounts, the sharing choice, the voice catalog, tags, collections, tier lists, reviews, usage counts, and the processed-item row (source, voice, word count, processing seconds, location, visibility, cloud object key). |
-| **Helper disk** | This computer only. Chapter text, audio, and timestamps under `text/` and `audio/`. Model weights under `models/`. Machine records in one SQLite file, `local.db`: the queue, the installed-model list, this machine's speed benchmark, and the paths of local chapters. The website never writes this folder. A phone cannot see it. |
+| **Helper disk** | This computer only. Chapter text, audio, and timestamps under `text/` and `audio/`. Model weights under `models/`. Curated voice sample cache under `voice-samples/` as `{voice_id}-{kind}.mp3` (install-on-miss from the website stream; website falls back to R2 when the helper is off). Machine records in one SQLite file, `local.db`: the queue, the installed-model list, this machine's speed benchmark, and the paths of local chapters. The website never writes this folder. A phone cannot see it. |
 | **Cloudflare R2** | The cloud copy of compressed audio, and the text a phone needs, only when the item lives in the cloud or in both places. The hosted Postgres row stores the object key. |
 | **WorkOS** | Identity only. Hosted Postgres stores `workos_user_id`. App data does not live in WorkOS. |
 

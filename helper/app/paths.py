@@ -1,9 +1,9 @@
 """Where the helper saves this computer's data.
 
 Hosted Postgres holds account and catalog records. This directory holds
-the bytes (chapter text, audio, models) and local.db, the SQLite file for
-the queue, installed models, the speed benchmark, and local chapter paths.
-The website does not write here.
+the bytes (chapter text, audio, models, voice-samples) and local.db, the
+SQLite file for the queue, installed models, the speed benchmark, and
+local chapter paths. The website does not write here.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-KINDS = ("text", "audio", "models")
+KINDS = ("text", "audio", "models", "voice-samples")
 
 
 def data_dir() -> Path:

@@ -1,4 +1,4 @@
-"""In-process kitchen job queue with cooperative cancel."""
+"""In-process kitchen job queue with cooperative cancel and pause."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from app.engines.kokoro import (
     synthesize,
 )
 from app.hardware import resolve_selected, torch_device_for_backend
+from app.local_db import db
 from app.models_registry import ModelNotInstalledError
 from app.playlists import add_playlist_item, get_playlist
 from app.processing_runs import insert_processing_run
@@ -22,6 +23,8 @@ _lock = threading.Lock()
 _jobs: dict[str, dict[str, Any]] = {}
 _cancel_flags: dict[str, threading.Event] = {}
 _worker_started = False
+_paused = False
+_loaded_from_db = False
 
 
 def _now() -> str:
@@ -36,7 +39,149 @@ class JobValidationError(ValueError):
     pass
 
 
+def is_paused() -> bool:
+    with _lock:
+        return _paused
+
+
+def pause_queue() -> bool:
+    global _paused
+    with _lock:
+        _paused = True
+        return _paused
+
+
+def resume_queue() -> bool:
+    global _paused
+    with _lock:
+        _paused = False
+        return _paused
+
+
+def _job_row(job: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        job["id"],
+        job.get("text") or "",
+        job.get("voice_id") or "",
+        job.get("engine_voice_id") or "",
+        job.get("model_id") or "",
+        job.get("source_id"),
+        job.get("saved_pick_id"),
+        job.get("chapter"),
+        job.get("playlist_id"),
+        job.get("status") or "waiting",
+        job.get("created_at") or _now(),
+        job.get("started_at"),
+        job.get("finished_at"),
+        job.get("audio_path"),
+        job.get("error"),
+        job.get("compute_backend"),
+        job.get("device_name"),
+        int(job.get("word_count") or 0),
+        job.get("duration_seconds"),
+        job.get("processing_run_id"),
+        job.get("timeline_path"),
+    )
+
+
+def _persist_job(job: dict[str, Any]) -> None:
+    with db() as conn:
+        conn.execute(
+            """
+            INSERT INTO jobs (
+                id, text, voice_id, engine_voice_id, model_id,
+                source_id, saved_pick_id, chapter, playlist_id,
+                status, created_at, started_at, finished_at,
+                audio_path, error, compute_backend, device_name,
+                word_count, duration_seconds, processing_run_id, timeline_path
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                text=excluded.text,
+                voice_id=excluded.voice_id,
+                engine_voice_id=excluded.engine_voice_id,
+                model_id=excluded.model_id,
+                source_id=excluded.source_id,
+                saved_pick_id=excluded.saved_pick_id,
+                chapter=excluded.chapter,
+                playlist_id=excluded.playlist_id,
+                status=excluded.status,
+                created_at=excluded.created_at,
+                started_at=excluded.started_at,
+                finished_at=excluded.finished_at,
+                audio_path=excluded.audio_path,
+                error=excluded.error,
+                compute_backend=excluded.compute_backend,
+                device_name=excluded.device_name,
+                word_count=excluded.word_count,
+                duration_seconds=excluded.duration_seconds,
+                processing_run_id=excluded.processing_run_id,
+                timeline_path=excluded.timeline_path
+            """,
+            _job_row(job),
+        )
+
+
+def _delete_job_row(job_id: str) -> None:
+    with db() as conn:
+        conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+
+
+def _row_to_job(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "text": row["text"],
+        "voice_id": row["voice_id"],
+        "engine_voice_id": row["engine_voice_id"],
+        "model_id": row["model_id"],
+        "source_id": row["source_id"],
+        "saved_pick_id": row["saved_pick_id"],
+        "chapter": row["chapter"],
+        "playlist_id": row["playlist_id"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+        "audio_path": row["audio_path"],
+        "error": row["error"],
+        "compute_backend": row["compute_backend"],
+        "device_name": row["device_name"],
+        "word_count": int(row["word_count"] or 0),
+        "duration_seconds": row["duration_seconds"],
+        "processing_run_id": row["processing_run_id"],
+        "timeline_path": row["timeline_path"],
+    }
+
+
+def load_jobs_from_db() -> None:
+    """Restore jobs from SQLite. In-flight running → waiting (re-queue)."""
+    global _loaded_from_db
+    with _lock:
+        if _loaded_from_db and _jobs:
+            return
+        with db() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM jobs
+                WHERE status IN ('waiting', 'running', 'failed', 'cancelled')
+                ORDER BY created_at ASC
+                """
+            ).fetchall()
+        for row in rows:
+            job = _row_to_job(row)
+            if job["status"] == "running":
+                job["status"] = "waiting"
+                job["started_at"] = None
+                _persist_job(job)
+            job_id = str(job["id"])
+            _jobs[job_id] = job
+            _cancel_flags.setdefault(job_id, threading.Event())
+        _loaded_from_db = True
+        if any(j["status"] == "waiting" for j in _jobs.values()):
+            _ensure_worker()
+
+
 def list_jobs() -> list[dict[str, Any]]:
+    load_jobs_from_db()
     with _lock:
         return sorted(
             (dict(j) for j in _jobs.values()),
@@ -46,6 +191,7 @@ def list_jobs() -> list[dict[str, Any]]:
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:
+    load_jobs_from_db()
     with _lock:
         job = _jobs.get(job_id)
         return dict(job) if job else None
@@ -62,6 +208,7 @@ def enqueue_job(
     chapter: int | None = None,
     playlist_id: str | None = None,
 ) -> dict[str, Any]:
+    load_jobs_from_db()
     if not text.strip():
         raise JobValidationError("text is required")
     if not voice_id.strip():
@@ -97,15 +244,18 @@ def enqueue_job(
         "word_count": word_count(text),
         "duration_seconds": None,
         "processing_run_id": None,
+        "timeline_path": None,
     }
     with _lock:
         _jobs[job_id] = job
         _cancel_flags[job_id] = threading.Event()
+        _persist_job(job)
         _ensure_worker()
     return dict(job)
 
 
 def stop_job(job_id: str) -> dict[str, Any]:
+    load_jobs_from_db()
     with _lock:
         job = _jobs.get(job_id)
         if job is None:
@@ -117,6 +267,7 @@ def stop_job(job_id: str) -> dict[str, Any]:
             job["status"] = "cancelled"
             job["finished_at"] = _now()
             _record_run(job, status="cancelled", duration=None)
+            _persist_job(job)
         return dict(job)
 
 
@@ -140,10 +291,13 @@ def _worker_loop() -> None:
 
 def _next_waiting() -> str | None:
     with _lock:
+        if _paused:
+            return None
         for job in sorted(_jobs.values(), key=lambda j: j["created_at"]):
             if job["status"] == "waiting":
                 job["status"] = "running"
                 job["started_at"] = _now()
+                _persist_job(job)
                 return str(job["id"])
     return None
 
@@ -170,6 +324,7 @@ def _run_job(job_id: str) -> None:
     with _lock:
         _jobs[job_id]["compute_backend"] = backend
         _jobs[job_id]["device_name"] = device_name
+        _persist_job(_jobs[job_id])
 
     started = time.perf_counter()
     try:
@@ -193,6 +348,7 @@ def _run_job(job_id: str) -> None:
                 _jobs[job_id]["error"] = (
                     f"GPU failed ({gpu_exc}); fell back to CPU"
                 )
+                _persist_job(_jobs[job_id])
             if cancel.is_set():
                 _finish(
                     job_id,
@@ -338,6 +494,11 @@ def _finish(
             model_id=model_id,
             timeline_path=timeline_path,
         )
+        if status == "succeeded":
+            _delete_job_row(job_id)
+            # Keep in memory briefly for Kitchen polling, but drop from DB.
+        else:
+            _persist_job(job)
 
 
 def _record_run(
@@ -381,18 +542,41 @@ def _record_run(
 
 
 def reset_jobs_for_tests() -> None:
-    """Clear in-memory jobs (unit tests only)."""
-    global _worker_started
+    """Clear in-memory jobs and DB job rows (unit tests only)."""
+    global _worker_started, _paused, _loaded_from_db
     with _lock:
         _jobs.clear()
         _cancel_flags.clear()
-        # Keep worker thread; it idles when empty.
+        _paused = False
+        _loaded_from_db = True  # skip auto-load until we clear DB
+        try:
+            with db() as conn:
+                conn.execute("DELETE FROM jobs")
+        except Exception:
+            pass
+        _loaded_from_db = True
 
 
 def put_job_for_tests(job: dict[str, Any]) -> dict[str, Any]:
     """Insert a job record for unit tests (no enqueue/worker)."""
     job_id = str(job["id"])
     with _lock:
-        _jobs[job_id] = dict(job)
+        stored = dict(job)
+        stored.setdefault("timeline_path", None)
+        stored.setdefault("playlist_id", None)
+        stored.setdefault("source_id", None)
+        stored.setdefault("saved_pick_id", None)
+        stored.setdefault("chapter", None)
+        _jobs[job_id] = stored
         _cancel_flags.setdefault(job_id, threading.Event())
+        _persist_job(stored)
     return dict(_jobs[job_id])
+
+
+def clear_memory_keep_db_for_tests() -> None:
+    """Simulate helper restart: wipe memory, keep SQLite rows."""
+    global _loaded_from_db
+    with _lock:
+        _jobs.clear()
+        _cancel_flags.clear()
+        _loaded_from_db = False

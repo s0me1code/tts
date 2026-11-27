@@ -35,6 +35,8 @@ import {
   helperFetchChapter,
   helperProcessedAudioUrl,
   installHelperModel,
+  pauseHelperJobs,
+  resumeHelperJobs,
   setHelperForceCpu,
   stopHelperJob,
   type HardwareSnapshot,
@@ -153,6 +155,7 @@ export function KitchenBoard({
   const [asideMode, setAsideMode] = React.useState<AsideMode>(null)
   const [submitError, setSubmitError] = React.useState<string | null>(null)
   const [jobs, setJobs] = React.useState<HelperJob[]>([])
+  const [queuePaused, setQueuePaused] = React.useState(false)
   const [processed, setProcessed] = React.useState<HelperProcessedItem[]>([])
   const [playingId, setPlayingId] = React.useState<string | null>(null)
   const [hardware, setHardware] = React.useState<HardwareSnapshot | null>(null)
@@ -411,12 +414,13 @@ export function KitchenBoard({
         setInstalledModelIds(new Set())
         setHardware(null)
         setJobs([])
+        setQueuePaused(false)
         setProcessed([])
         setPlaylists([])
         setModelsLoading(false)
         return
       }
-      const [installed, hw, jobList, processedList, playlistList] =
+      const [installed, hw, jobSnap, processedList, playlistList] =
         await Promise.all([
           fetchInstalledModels(undefined, controller.signal),
           fetchHardware(undefined, controller.signal),
@@ -427,7 +431,8 @@ export function KitchenBoard({
       if (cancelled) return
       setInstalledModelIds(new Set((installed ?? []).map((m) => m.modelId)))
       setHardware(hw)
-      setJobs(jobList ?? [])
+      setJobs(jobSnap?.jobs ?? [])
+      setQueuePaused(jobSnap?.paused ?? false)
       setProcessed(processedList ?? [])
       setPlaylists(playlistList ?? [])
       setModelsLoading(false)
@@ -1150,9 +1155,30 @@ export function KitchenBoard({
           </div>
         </div>
 
-        <SectionHeading href="/local/queue" testId="kitchen-queue-link">
-          Queue
-        </SectionHeading>
+        <div className="flex items-center justify-between gap-2">
+          <SectionHeading href="/local/queue" testId="kitchen-queue-link">
+            Queue{queuePaused ? " · paused" : ""}
+          </SectionHeading>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="kitchen-queue-pause"
+            disabled={state !== "connected"}
+            onClick={() =>
+              void (queuePaused ? resumeHelperJobs() : pauseHelperJobs()).then(
+                (r) => {
+                  if (r.ok) {
+                    setJobs(r.snapshot.jobs)
+                    setQueuePaused(r.snapshot.paused)
+                  }
+                }
+              )
+            }
+          >
+            {queuePaused ? "Resume" : "Pause"}
+          </Button>
+        </div>
         <div className="min-h-32 flex-1 space-y-2 overflow-y-auto">
           {activeJobs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No active jobs.</p>

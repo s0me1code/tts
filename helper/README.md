@@ -2,7 +2,7 @@
 
 Local TTS helper: FastAPI + tray app for the packaged **prod** build.
 
-APIs: `/health`, `/hardware`, `/models`, `/jobs`, `/synthesize`.
+APIs: `/health`, `/hardware`, `/models`, `/jobs` (incl. pause/resume), `/storage/*`, `/voice-samples/*`, `/synthesize`.
 
 ## Channels
 

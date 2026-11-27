@@ -1,7 +1,5 @@
+import { QueueBoard } from "@/components/local/queue-board"
+
 export default function Page() {
-  return (
-    <h1 className="font-heading text-base font-medium text-foreground">
-      Queue
-    </h1>
-  )
+  return <QueueBoard />
 }

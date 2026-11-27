@@ -203,6 +203,47 @@ export async function fetchInstalledModels(
   }
 }
 
+export async function installVoiceSample(
+  voiceId: string,
+  kind: "processed" | "original",
+  sourceUrl: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${baseUrl}/voice-samples/install`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        voice_id: voiceId,
+        kind,
+        source_url: sourceUrl,
+      }),
+      signal,
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `sample install failed (${res.status})`),
+      }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "invalid sample install response" }
+    }
+    const path = (body as Record<string, unknown>).path
+    if (typeof path !== "string") {
+      return { ok: false, error: "sample install response missing path" }
+    }
+    return { ok: true, path }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "sample install failed",
+    }
+  }
+}
+
 export async function installHelperModel(
   modelId: string,
   baseUrl: string = HELPER_BASE_URL,
@@ -268,9 +309,14 @@ export async function uninstallHelperModel(
 }
 
 export function formatModelSize(bytes: number): string {
-  const mb = bytes / (1024 * 1024)
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
+  const kb = bytes / 1024
+  const mb = kb / 1024
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`
-  return `${Math.round(mb)} MB`
+  if (mb >= 10) return `${Math.round(mb)} MB`
+  if (mb >= 1) return `${mb.toFixed(1)} MB`
+  if (kb >= 1) return `${Math.round(kb)} KB`
+  return `${Math.round(bytes)} B`
 }
 
 export type ComputeBackend = "cpu" | "cuda" | "rocm" | "mps"
@@ -436,10 +482,15 @@ function parseJob(raw: unknown): HelperJob | null {
   }
 }
 
+export type JobsSnapshot = {
+  jobs: HelperJob[]
+  paused: boolean
+}
+
 export async function fetchJobs(
   baseUrl: string = HELPER_BASE_URL,
   signal?: AbortSignal
-): Promise<HelperJob[] | null> {
+): Promise<JobsSnapshot | null> {
   try {
     const res = await fetch(`${baseUrl}/jobs`, {
       method: "GET",
@@ -451,10 +502,61 @@ export async function fetchJobs(
     if (typeof body !== "object" || body === null) return null
     const jobs = (body as Record<string, unknown>).jobs
     if (!Array.isArray(jobs)) return null
-    return jobs.map(parseJob).filter((j): j is HelperJob => j !== null)
+    return {
+      jobs: jobs.map(parseJob).filter((j): j is HelperJob => j !== null),
+      paused: Boolean((body as Record<string, unknown>).paused),
+    }
   } catch {
     return null
   }
+}
+
+async function postJobsControl(
+  action: "pause" | "resume"
+): Promise<{ ok: true; snapshot: JobsSnapshot } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${HELPER_BASE_URL}/jobs/${action}`, {
+      method: "POST",
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `${action} failed (${res.status})`),
+      }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: `invalid ${action} response` }
+    }
+    const jobs = (body as Record<string, unknown>).jobs
+    if (!Array.isArray(jobs)) {
+      return { ok: false, error: `invalid ${action} response` }
+    }
+    return {
+      ok: true,
+      snapshot: {
+        jobs: jobs.map(parseJob).filter((j): j is HelperJob => j !== null),
+        paused: Boolean((body as Record<string, unknown>).paused),
+      },
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : `${action} failed`,
+    }
+  }
+}
+
+export async function pauseHelperJobs(): Promise<
+  { ok: true; snapshot: JobsSnapshot } | { ok: false; error: string }
+> {
+  return postJobsControl("pause")
+}
+
+export async function resumeHelperJobs(): Promise<
+  { ok: true; snapshot: JobsSnapshot } | { ok: false; error: string }
+> {
+  return postJobsControl("resume")
 }
 
 export async function createHelperJob(input: {
@@ -983,6 +1085,153 @@ export async function stopHelperJob(
     return {
       ok: false,
       error: err instanceof Error ? err.message : "stop failed",
+    }
+  }
+}
+
+export type StorageSummary = {
+  dataDir: string
+  totalBytes: number
+  byKind: Record<string, number>
+}
+
+export type StorageProcessedItem = HelperProcessedItem & {
+  sizeBytes: number
+  audioBytes: number
+}
+
+export type StorageVoiceSample = {
+  voiceId: string
+  kind: "processed" | "original" | string
+  filename: string
+  path: string
+  sizeBytes: number
+  modifiedAt: number | null
+}
+
+function parseStorageSummary(raw: unknown): StorageSummary | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const r = raw as Record<string, unknown>
+  const byKindRaw = r.by_kind
+  if (typeof byKindRaw !== "object" || byKindRaw === null) return null
+  const byKind: Record<string, number> = {}
+  for (const [key, value] of Object.entries(byKindRaw)) {
+    if (typeof value === "number") byKind[key] = value
+  }
+  return {
+    dataDir: typeof r.data_dir === "string" ? r.data_dir : "",
+    totalBytes: typeof r.total_bytes === "number" ? r.total_bytes : 0,
+    byKind,
+  }
+}
+
+export async function fetchStorageSummary(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<StorageSummary | null> {
+  try {
+    const res = await fetch(`${baseUrl}/storage/summary`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    return parseStorageSummary(await res.json())
+  } catch {
+    return null
+  }
+}
+
+export async function fetchStorageProcessed(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<StorageProcessedItem[] | null> {
+  try {
+    const res = await fetch(`${baseUrl}/storage/processed`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const items = (body as Record<string, unknown>).items
+    if (!Array.isArray(items)) return null
+    return items
+      .map((raw) => {
+        const item = parseProcessed(raw)
+        if (!item) return null
+        const r = raw as Record<string, unknown>
+        return {
+          ...item,
+          sizeBytes: typeof r.size_bytes === "number" ? r.size_bytes : 0,
+          audioBytes: typeof r.audio_bytes === "number" ? r.audio_bytes : 0,
+        }
+      })
+      .filter((i): i is StorageProcessedItem => i !== null)
+  } catch {
+    return null
+  }
+}
+
+export async function fetchStorageVoiceSamples(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<StorageVoiceSample[] | null> {
+  try {
+    const res = await fetch(`${baseUrl}/storage/voice-samples`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const items = (body as Record<string, unknown>).items
+    if (!Array.isArray(items)) return null
+    return items
+      .map((raw) => {
+        if (typeof raw !== "object" || raw === null) return null
+        const r = raw as Record<string, unknown>
+        if (typeof r.voice_id !== "string" || typeof r.kind !== "string") {
+          return null
+        }
+        return {
+          voiceId: r.voice_id,
+          kind: r.kind,
+          filename: typeof r.filename === "string" ? r.filename : "",
+          path: typeof r.path === "string" ? r.path : "",
+          sizeBytes: typeof r.size_bytes === "number" ? r.size_bytes : 0,
+          modifiedAt:
+            typeof r.modified_at === "number" ? r.modified_at : null,
+        }
+      })
+      .filter((i): i is StorageVoiceSample => i !== null)
+  } catch {
+    return null
+  }
+}
+
+export async function deleteStorageVoiceSample(
+  voiceId: string,
+  kind: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${HELPER_BASE_URL}/storage/voice-samples/${encodeURIComponent(voiceId)}/${encodeURIComponent(kind)}`,
+      { method: "DELETE" }
+    )
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `delete failed (${res.status})`),
+      }
+    }
+    return { ok: true }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "delete failed",
     }
   }
 }

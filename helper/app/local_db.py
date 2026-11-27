@@ -91,6 +91,33 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY,
+                text TEXT NOT NULL,
+                voice_id TEXT NOT NULL,
+                engine_voice_id TEXT NOT NULL,
+                model_id TEXT NOT NULL,
+                source_id TEXT,
+                saved_pick_id TEXT,
+                chapter INTEGER,
+                playlist_id TEXT,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                finished_at TEXT,
+                audio_path TEXT,
+                error TEXT,
+                compute_backend TEXT,
+                device_name TEXT,
+                word_count INTEGER NOT NULL DEFAULT 0,
+                duration_seconds REAL,
+                processing_run_id TEXT,
+                timeline_path TEXT
+            )
+            """
+        )
         conn.commit()
 
 

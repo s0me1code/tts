@@ -9,13 +9,18 @@ import unittest
 
 from app.jobs import (
     JobValidationError,
+    clear_memory_keep_db_for_tests,
     enqueue_job,
     get_job,
+    is_paused,
     list_jobs,
+    pause_queue,
     put_job_for_tests,
     reset_jobs_for_tests,
+    resume_queue,
     stop_job,
 )
+from app.local_db import db
 from app.models_registry import KOKORO_MODEL_ID, install_model
 from app.playlists import create_playlist, list_playlist_items
 from app.processing_runs import voice_speed_sec_per_1k
@@ -135,14 +140,96 @@ class JobsTest(unittest.TestCase):
                 playlist_id="missing-playlist",
             )
 
+class JobPausePersistTest(unittest.TestCase):
+    """Pause / persist without requiring Kokoro weights."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._previous = os.environ.get("TTS_HELPER_DATA_DIR")
+        os.environ["TTS_HELPER_DATA_DIR"] = self._tmp.name
+        self.addCleanup(self._restore_data_dir)
+        reset_jobs_for_tests()
+
+    def _restore_data_dir(self) -> None:
+        if self._previous is None:
+            os.environ.pop("TTS_HELPER_DATA_DIR", None)
+        else:
+            os.environ["TTS_HELPER_DATA_DIR"] = self._previous
+
+    def _wait_status(self, job_id: str, *statuses: str, timeout: float = 30.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            job = get_job(job_id)
+            assert job is not None
+            if job["status"] in statuses:
+                return job
+            time.sleep(0.05)
+        self.fail(f"job {job_id} did not reach {statuses}")
+
+    def test_pause_holds_waiting_resume_continues(self) -> None:
+        pause_queue()
+        self.assertTrue(is_paused())
+        job = enqueue_job(
+            text="Hold me while paused.",
+            voice_id="voice-pause",
+            engine_voice_id="af_heart",
+            model_id=KOKORO_MODEL_ID,
+        )
+        time.sleep(0.3)
+        held = get_job(job["id"])
+        assert held is not None
+        self.assertEqual(held["status"], "waiting")
+        resume_queue()
+        self.assertFalse(is_paused())
+        # Without weights this fails fast; prove the worker took the job.
+        done = self._wait_status(job["id"], "succeeded", "failed", "cancelled")
+        self.assertIn(done["status"], {"succeeded", "failed", "cancelled"})
+
+    def test_waiting_jobs_survive_restart(self) -> None:
+        pause_queue()
+        job = enqueue_job(
+            text="Persist me across restart.",
+            voice_id="voice-persist",
+            engine_voice_id="af_heart",
+            model_id=KOKORO_MODEL_ID,
+        )
+        time.sleep(0.1)
+        with db() as conn:
+            row = conn.execute(
+                "SELECT status FROM jobs WHERE id = ?", (job["id"],)
+            ).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["status"], "waiting")
+
+        clear_memory_keep_db_for_tests()
+        restored = list_jobs()
+        ids = [j["id"] for j in restored]
+        self.assertIn(job["id"], ids)
+        found = next(j for j in restored if j["id"] == job["id"])
+        self.assertEqual(found["status"], "waiting")
+        pause_queue()
+        still = get_job(job["id"])
+        assert still is not None
+        self.assertEqual(still["status"], "waiting")
+
 
 class JobAudioEndpointTest(unittest.TestCase):
     """HTTP audio stream without running Kokoro."""
 
     def setUp(self) -> None:
-        reset_jobs_for_tests()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
+        self._previous = os.environ.get("TTS_HELPER_DATA_DIR")
+        os.environ["TTS_HELPER_DATA_DIR"] = self._tmp.name
+        self.addCleanup(self._restore_data_dir)
+        reset_jobs_for_tests()
+
+    def _restore_data_dir(self) -> None:
+        if self._previous is None:
+            os.environ.pop("TTS_HELPER_DATA_DIR", None)
+        else:
+            os.environ["TTS_HELPER_DATA_DIR"] = self._previous
 
     def test_job_audio_endpoint_serves_succeeded_wav(self) -> None:
         from fastapi.testclient import TestClient
@@ -211,4 +298,25 @@ class JobAudioEndpointTest(unittest.TestCase):
 
         missing = client.get("/jobs/does-not-exist/audio")
         self.assertEqual(missing.status_code, 404)
+
+    def test_jobs_list_includes_paused_and_pause_resume_endpoints(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        client = TestClient(app)
+        listed = client.get("/jobs")
+        self.assertEqual(listed.status_code, 200)
+        body = listed.json()
+        self.assertIn("jobs", body)
+        self.assertIn("paused", body)
+        self.assertFalse(body["paused"])
+
+        paused = client.post("/jobs/pause")
+        self.assertEqual(paused.status_code, 200)
+        self.assertTrue(paused.json()["paused"])
+
+        resumed = client.post("/jobs/resume")
+        self.assertEqual(resumed.status_code, 200)
+        self.assertFalse(resumed.json()["paused"])
 

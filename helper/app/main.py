@@ -13,7 +13,16 @@ from app.content import ContentError, fetch_chapter, search_novels
 from app.content.http import HttpError
 from app.engines.kokoro import UnknownVoiceError, synthesize
 from app.hardware import hardware_snapshot, set_force_cpu
-from app.jobs import JobValidationError, enqueue_job, get_job, list_jobs, stop_job
+from app.jobs import (
+    JobValidationError,
+    enqueue_job,
+    get_job,
+    is_paused,
+    list_jobs,
+    pause_queue,
+    resume_queue,
+    stop_job,
+)
 from app.meta import helper_channel, helper_version
 from app.models_registry import (
     ModelNotInstalledError,
@@ -28,6 +37,18 @@ from app.processing_runs import (
     list_processed,
     read_timeline,
     voice_speed_sec_per_1k,
+)
+from app.storage import (
+    delete_voice_sample,
+    list_processed_with_size,
+    list_voice_samples,
+    storage_summary,
+)
+from app.voice_samples import (
+    VoiceSampleError,
+    install_sample,
+    is_installed,
+    sample_path,
 )
 
 app = FastAPI(title="TTS Helper", version=helper_version())
@@ -143,7 +164,17 @@ def synthesize_route(body: SynthesizeBody) -> dict[str, str]:
 
 @app.get("/jobs")
 def jobs_list() -> dict:
-    return {"jobs": list_jobs()}
+    return {"jobs": list_jobs(), "paused": is_paused()}
+
+
+@app.post("/jobs/pause")
+def jobs_pause() -> dict:
+    return {"jobs": list_jobs(), "paused": pause_queue()}
+
+
+@app.post("/jobs/resume")
+def jobs_resume() -> dict:
+    return {"jobs": list_jobs(), "paused": resume_queue()}
 
 
 @app.post("/content/search")
@@ -377,3 +408,66 @@ def playlists_reorder(playlist_id: str, body: PlaylistReorderBody) -> dict:
 def voice_speed(voice_id: str, compute_backend: str | None = None) -> dict:
     speed = voice_speed_sec_per_1k(voice_id, compute_backend=compute_backend)
     return {"voice_id": voice_id, "sec_per_1k_words": speed, "compute_backend": compute_backend}
+
+
+class VoiceSampleInstallBody(BaseModel):
+    voice_id: str = Field(min_length=1)
+    kind: str = Field(min_length=1)
+    source_url: str = Field(min_length=1)
+
+
+@app.get("/storage/summary")
+def storage_summary_route() -> dict:
+    return storage_summary()
+
+
+@app.get("/storage/processed")
+def storage_processed(limit: int = 100) -> dict:
+    return {"items": list_processed_with_size(limit=limit)}
+
+
+@app.get("/storage/voice-samples")
+def storage_voice_samples() -> dict:
+    return {"items": list_voice_samples()}
+
+
+@app.delete("/storage/voice-samples/{voice_id}/{kind}")
+def storage_delete_voice_sample(voice_id: str, kind: str) -> dict[str, str]:
+    try:
+        removed = delete_voice_sample(voice_id, kind)
+    except VoiceSampleError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    if not removed:
+        raise HTTPException(status_code=404, detail="sample not installed")
+    return {"voice_id": voice_id, "kind": kind, "status": "removed"}
+
+
+@app.get("/voice-samples/{voice_id}/{kind}")
+def voice_sample_get(voice_id: str, kind: str) -> FileResponse:
+    try:
+        path = sample_path(voice_id, kind)
+    except VoiceSampleError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="sample not installed")
+    return FileResponse(
+        path,
+        media_type="audio/mpeg",
+        filename=path.name,
+    )
+
+
+@app.post("/voice-samples/install")
+def voice_sample_install(body: VoiceSampleInstallBody) -> dict[str, str]:
+    try:
+        already = is_installed(body.voice_id, body.kind)
+        path = install_sample(body.voice_id, body.kind, body.source_url)
+    except VoiceSampleError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    return {
+        "status": "installed",
+        "path": str(path),
+        "voice_id": body.voice_id,
+        "kind": body.kind,
+        "cached": "true" if already else "false",
+    }
