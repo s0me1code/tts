@@ -30,8 +30,18 @@ def _novel_title(item: dict[str, Any]) -> str:
     return "Untitled"
 
 
-def search_api(adapter: dict[str, Any], query: str, page: int = 1) -> list[dict[str, str]]:
-    url = build_search_url(adapter, query.strip(), max(1, int(page)))
+def search_api(
+    adapter: dict[str, Any],
+    query: str,
+    page: int = 1,
+    language_filter: str | None = None,
+) -> list[dict[str, str]]:
+    url = build_search_url(
+        adapter,
+        query.strip(),
+        max(1, int(page)),
+        language_filter=language_filter,
+    )
     data = http_get_json(url)
     if isinstance(data, list):
         items = data

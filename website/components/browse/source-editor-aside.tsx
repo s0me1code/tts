@@ -306,6 +306,10 @@ export function SourceEditorAside({
 
         <div className="grid gap-2">
           <Label>Languages</Label>
+          <p className="text-xs text-muted-foreground">
+            Languages this source supports. Kitchen dual language and voice
+            filters use these codes.
+          </p>
           {languages.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               No languages yet — add at least one.
@@ -357,26 +361,54 @@ export function SourceEditorAside({
 
           <div className="grid gap-2 rounded-xl border border-border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">
-              Custom language — label required; code and filter optional.
+              Custom language — add languages this site can offer in Kitchen.
             </p>
-            <Input
-              data-testid="source-lang-label"
-              value={langLabel}
-              onChange={(e) => setLangLabel(e.target.value)}
-              placeholder="Label"
-            />
-            <Input
-              data-testid="source-lang-code"
-              value={langCode}
-              onChange={(e) => setLangCode(e.target.value)}
-              placeholder="Code"
-            />
-            <Input
-              data-testid="source-lang-filter"
-              value={langFilter}
-              onChange={(e) => setLangFilter(e.target.value)}
-              placeholder="Filter value"
-            />
+            <div className="grid gap-1">
+              <Label htmlFor="source-lang-label" className="text-xs">
+                Label
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                Shown in Kitchen language dropdowns (e.g. Chinese).
+              </p>
+              <Input
+                id="source-lang-label"
+                data-testid="source-lang-label"
+                value={langLabel}
+                onChange={(e) => setLangLabel(e.target.value)}
+                placeholder="Chinese"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="source-lang-code" className="text-xs">
+                Code
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                Stable id used to match voices (`en`, `zh`, `ja`, …).
+              </p>
+              <Input
+                id="source-lang-code"
+                data-testid="source-lang-code"
+                value={langCode}
+                onChange={(e) => setLangCode(e.target.value)}
+                placeholder="zh"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="source-lang-filter" className="text-xs">
+                Filter value
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                Site search filter only (Phoenix `country` id). Not used to fetch
+                a second native chapter body for the same novel.
+              </p>
+              <Input
+                id="source-lang-filter"
+                data-testid="source-lang-filter"
+                value={langFilter}
+                onChange={(e) => setLangFilter(e.target.value)}
+                placeholder="1"
+              />
+            </div>
             <Button
               type="button"
               variant="outline"

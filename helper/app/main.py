@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.content import ContentError, fetch_chapter, search_novels
 from app.content.http import HttpError
+from app.translate import TranslationError, translate_text
 from app.engines.kokoro import UnknownVoiceError, synthesize
 from app.hardware import hardware_snapshot, set_force_cpu
 from app.jobs import (
@@ -96,12 +97,19 @@ class ContentSearchBody(BaseModel):
     adapter: dict
     query: str = Field(min_length=1)
     page: int = 1
+    # Phoenix country_id / site language filter value.
+    languageFilter: str | None = None
 
 
 class ContentChapterBody(BaseModel):
     adapter: dict
     novelKey: str = Field(min_length=1)
     chapter: int = Field(ge=1)
+
+
+class TranslateBody(BaseModel):
+    text: str = Field(min_length=1)
+    languageCode: str = Field(min_length=1)
 
 
 @app.get("/health")
@@ -182,7 +190,12 @@ def jobs_resume() -> dict:
 @app.post("/content/search")
 def content_search(body: ContentSearchBody) -> dict:
     try:
-        results = search_novels(body.adapter, body.query, body.page)
+        results = search_novels(
+            body.adapter,
+            body.query,
+            body.page,
+            language_filter=body.languageFilter,
+        )
     except ContentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except HttpError as exc:
@@ -204,6 +217,17 @@ def content_chapter(body: ContentChapterBody) -> dict:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/content/translate")
+def content_translate(body: TranslateBody) -> dict:
+    try:
+        text = translate_text(body.text, body.languageCode)
+    except TranslationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"text": text, "languageCode": body.languageCode}
 
 
 @app.post("/jobs")

@@ -15,11 +15,13 @@ export function createSavedPick(input: {
   sourceId: string
   title: string
   novelKey: string
+  languageCode?: string
   lastChapter?: number
 }): SavedPick {
   const title = input.title.trim()
   const novelKey = input.novelKey.trim()
   const sourceId = input.sourceId.trim()
+  const languageCode = (input.languageCode ?? "en").trim() || "en"
   if (!title) throw new Error("Title is required")
   if (!novelKey) throw new Error("Novel key is required")
   if (!sourceId) throw new Error("Source id is required")
@@ -28,6 +30,7 @@ export function createSavedPick(input: {
     sourceId,
     title,
     novelKey,
+    languageCode,
     lastChapter: Math.max(0, Math.trunc(input.lastChapter ?? 0)),
     createdAt: new Date().toISOString(),
   }

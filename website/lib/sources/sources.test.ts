@@ -194,9 +194,11 @@ describe("SavedPick", () => {
       sourceId: "novel-phoenix",
       title: "Shadow Slave",
       novelKey: "shadow-slave",
+      languageCode: "zh",
     })
     expect(pick.sourceId).toBe("novel-phoenix")
     expect(pick.novelKey).toBe("shadow-slave")
+    expect(pick.languageCode).toBe("zh")
     expect(pick.lastChapter).toBe(0)
     expect(pick.id.startsWith("pick-")).toBe(true)
   })

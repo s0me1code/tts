@@ -1,0 +1,68 @@
+"""Translate helper: batching + mocked Google responses."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.translate import (
+    TranslationError,
+    resolve_target,
+    split_paragraphs,
+    translate_text,
+)
+
+
+class TranslateHelpersTest(unittest.TestCase):
+    def test_resolve_target(self) -> None:
+        self.assertEqual(resolve_target("zh"), "zh-CN")
+        self.assertEqual(resolve_target("ja"), "ja")
+        with self.assertRaises(TranslationError):
+            resolve_target("xx")
+
+    def test_split_paragraphs(self) -> None:
+        self.assertEqual(
+            split_paragraphs("a\n\nb\n\nc"),
+            ["a", "b", "c"],
+        )
+
+
+class TranslateTextTest(unittest.TestCase):
+    def test_translate_text_joins_paragraphs(self) -> None:
+        payload = json.dumps([["Hola", "Mundo"]]).encode("utf-8")
+
+        class FakeResp:
+            def __enter__(self) -> FakeResp:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return payload
+
+        with patch("app.translate.urllib.request.urlopen", return_value=FakeResp()):
+            out = translate_text("Hello\n\nWorld", "es")
+        self.assertEqual(out, "Hola\n\nMundo")
+
+    def test_translate_mismatch_raises(self) -> None:
+        payload = json.dumps([["only-one"]]).encode("utf-8")
+
+        class FakeResp:
+            def __enter__(self) -> FakeResp:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return payload
+
+        with patch("app.translate.urllib.request.urlopen", return_value=FakeResp()):
+            with self.assertRaises(TranslationError):
+                translate_text("Hello\n\nWorld", "es")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -617,6 +617,8 @@ export async function helperSearchNovels(input: {
   adapter: Record<string, unknown>
   query: string
   page?: number
+  /** Site language filter (Phoenix country_id, etc.). */
+  languageFilter?: string | null
 }): Promise<
   { ok: true; results: ContentSearchResult[] } | { ok: false; error: string }
 > {
@@ -628,6 +630,7 @@ export async function helperSearchNovels(input: {
         adapter: input.adapter,
         query: input.query,
         page: input.page ?? 1,
+        languageFilter: input.languageFilter ?? undefined,
       }),
     })
     if (!res.ok) {
@@ -698,6 +701,42 @@ export async function helperFetchChapter(input: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "chapter failed",
+    }
+  }
+}
+
+export async function helperTranslate(input: {
+  text: string
+  languageCode: string
+}): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${HELPER_BASE_URL}/content/translate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: input.text,
+        languageCode: input.languageCode,
+      }),
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `translate failed (${res.status})`),
+      }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "invalid translate response" }
+    }
+    const text = (body as Record<string, unknown>).text
+    if (typeof text !== "string" || !text.trim()) {
+      return { ok: false, error: "translate response missing text" }
+    }
+    return { ok: true, text }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "translate failed",
     }
   }
 }

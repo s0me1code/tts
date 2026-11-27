@@ -33,7 +33,12 @@ export function loadSavedPicks(): SavedPick[] {
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
-    return parsed.filter(isSavedPick)
+    const out: SavedPick[] = []
+    for (const item of parsed) {
+      const pick = normalizeSavedPick(item)
+      if (pick) out.push(pick)
+    }
+    return out
   } catch {
     return []
   }
@@ -56,15 +61,30 @@ function isContentSource(value: unknown): value is ContentSource {
   )
 }
 
-function isSavedPick(value: unknown): value is SavedPick {
-  if (!value || typeof value !== "object") return false
-  const p = value as SavedPick
-  return (
-    typeof p.id === "string" &&
-    typeof p.sourceId === "string" &&
-    typeof p.title === "string" &&
-    typeof p.novelKey === "string" &&
-    typeof p.lastChapter === "number" &&
-    typeof p.createdAt === "string"
-  )
+function normalizeSavedPick(value: unknown): SavedPick | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  if (
+    typeof raw.id !== "string" ||
+    typeof raw.sourceId !== "string" ||
+    typeof raw.title !== "string" ||
+    typeof raw.novelKey !== "string" ||
+    typeof raw.lastChapter !== "number" ||
+    typeof raw.createdAt !== "string"
+  ) {
+    return null
+  }
+  const languageCode =
+    typeof raw.languageCode === "string" && raw.languageCode.trim()
+      ? raw.languageCode.trim()
+      : "en"
+  return {
+    id: raw.id,
+    sourceId: raw.sourceId,
+    title: raw.title,
+    novelKey: raw.novelKey,
+    languageCode,
+    lastChapter: raw.lastChapter,
+    createdAt: raw.createdAt,
+  }
 }

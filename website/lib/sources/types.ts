@@ -88,6 +88,11 @@ export type SavedPick = {
   title: string
   /** API novel id or scrape slug. */
   novelKey: string
+  /**
+   * Language code from the site's `languages` list (e.g. en, zh, ja).
+   * Used for search filters and dual-language pairing.
+   */
+  languageCode: string
   /** Highest successfully processed chapter; 0 if none. */
   lastChapter: number
   createdAt: string

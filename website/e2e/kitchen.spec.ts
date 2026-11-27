@@ -40,6 +40,7 @@ test.describe("Kitchen processing", () => {
     await expect(page.getByTestId("kitchen-mode-paste")).toBeVisible()
     await expect(page.getByTestId("kitchen-mode-source")).toBeVisible()
     await expect(page.getByTestId("kitchen-text")).toBeVisible()
+    await expect(page.getByTestId("kitchen-primary-lang-trigger")).toBeVisible()
 
     await page.getByTestId("kitchen-mode-source").click()
     await expect(page.getByTestId("kitchen-from")).toBeVisible()
@@ -63,5 +64,38 @@ test.describe("Kitchen processing", () => {
       .getByRole("button", { name: "Process" })
       .click()
     await expect(page.getByTestId("kitchen-error")).toContainText(/voice/i)
+  })
+
+  test("dual language shows secondary lang and second voice list", async ({
+    page,
+  }) => {
+    await page.goto("/kitchen")
+    await expect(page.getByTestId("kitchen-dual-language")).toBeVisible({
+      timeout: 60_000,
+    })
+    await page.getByTestId("kitchen-dual-language").click()
+    await expect(page.getByTestId("kitchen-secondary-source")).toBeVisible()
+    await expect(page.getByTestId("kitchen-secondary-mode")).toBeVisible()
+    await expect(page.getByTestId("kitchen-secondary-lang-trigger")).toBeVisible()
+    await expect(page.getByTestId("kitchen-voices-secondary")).toBeVisible()
+    await expect(
+      page.getByTestId("kitchen-voices-secondary-collection")
+    ).toBeVisible()
+    await page.getByTestId("kitchen-secondary-mode-paste").click()
+    await expect(page.getByTestId("kitchen-secondary-text")).toBeVisible()
+  })
+
+  test("dual language explains why it is unavailable in Source without a multi-lang pick", async ({
+    page,
+  }) => {
+    await page.goto("/kitchen")
+    await expect(page.getByTestId("kitchen-mode-source")).toBeVisible({
+      timeout: 60_000,
+    })
+    await page.getByTestId("kitchen-mode-source").click()
+    await page.getByTestId("kitchen-dual-language").click()
+    await expect(page.getByTestId("kitchen-error")).toContainText(
+      /Choose a Saved pick|only has one language|Paste/i
+    )
   })
 })

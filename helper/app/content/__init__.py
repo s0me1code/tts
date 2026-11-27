@@ -12,12 +12,17 @@ class ContentError(ValueError):
     """Invalid adapter config or unsupported operation."""
 
 
-def search_novels(adapter: dict[str, Any], query: str, page: int = 1) -> list[dict[str, str]]:
+def search_novels(
+    adapter: dict[str, Any],
+    query: str,
+    page: int = 1,
+    language_filter: str | None = None,
+) -> list[dict[str, str]]:
     family = adapter.get("family")
     if family == "api":
-        return search_api(adapter, query, page)
+        return search_api(adapter, query, page, language_filter=language_filter)
     if family == "scrape":
-        return search_scrape(adapter, query, page)
+        return search_scrape(adapter, query, page, language_filter=language_filter)
     if family == "paste":
         raise ContentError("paste sources do not support search")
     raise ContentError(f"unknown adapter family: {family!r}")

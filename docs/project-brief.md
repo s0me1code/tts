@@ -307,7 +307,7 @@ This was confirmed as possible and is a well-established pattern.
 - Pronunciation dictionary
 - Export options (MP3 and audiobook files)
 - Notifications
-- Multiple voices per book
+- Multiple character voices per book (casting different speakers inside one chapter). Kitchen **mix voices** (round-robin chapters across queues) and **dual-language sources** are in scope; they are not character casting.
 - Auto-fetching new chapters
 
 ---

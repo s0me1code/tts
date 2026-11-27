@@ -2,7 +2,7 @@
 
 Each row is a behavior the Kitchen must pass under TDD. Real helper, real installed Kokoro when required, real synthesize. No mocks.
 
-**Kitchen purpose:** process content with a chosen voice. Source pane supports **Paste** (free text) and **Source** (Saved pick → chapters x–y via helper fetch). Layout: Voices | Source | Queue (Player → Latest → Queue).
+**Kitchen purpose:** process content with chosen voice(s). Source pane supports **Paste** (free text) and **Source** (Saved pick → chapters x–y via helper fetch). Voices may be **mixed** (round-robin chapter distribution across selected voices; each voice is a Queue group) or **dual language** (same chapter numbers from two sources/languages — mutually exclusive with mix). Layout: Voices | Source | Queue (Player → Latest → Queue).
 
 **Device rule:** the helper detects what this machine can run, reports it, and picks a default. The website shows whether the job will use **GPU** or **CPU** (and which vendor when known). Users may override to CPU. Auto preference: GPU if usable, else CPU.
 
@@ -77,3 +77,10 @@ ProcessingRun:
 | 19 | Cancelled or failed jobs store a run with non-succeeded `status` and are excluded from speed averages. | `helper/tests/test_processing_runs.py` | Written |
 | 20 | Voice speed from Kitchen runs equals `sum(duration_seconds) / sum(word_count) * 1000` over succeeded runs only. | `helper/tests/test_processing_runs.py` | Written |
 | 21 | Two succeeded runs on different backends both store their own `compute_backend`; averages can be filtered by backend. | `helper/tests/test_processing_runs.py` | Written |
+| 22 | Language is a Kitchen session layer under one Saved pick (not a second pick per language). From + Lang sit on one row; Paste also has a Lang dropdown. | `kitchen-session.ts`; `kitchen-board.tsx` | Written |
+| 23 | Voices pane multi-selects; chapter batch round-robins across selected voices so the same chapter is never assigned twice; Queue groups jobs per voice. | `kitchen-board.tsx`; `kitchen-distribute.test.ts` | Written |
+| 24 | Dual language reuses the same pick on both sides with two language dropdowns; L2 voice list in Voices pane; mix collapses to one primary voice. Dual From menu only lists multi-lang sources. | `kitchen-board.tsx`; e2e | Written |
+| 24b | Kitchen voice lists only show voices whose language tag matches the active language dropdown (en↔American/British English, zh↔Mandarin Chinese, …). | `kitchen-voice-language.ts`; `kitchen-board.tsx` | Written |
+| 25 | Dual Source process: fetch chapter once → synthesize L1 → translate to L2 → synthesize L2. Fetch/translate failure shows Continue anyway (skip chapter) or Stop. | `kitchen-board.tsx`; `helper/app/translate.py` | Written |
+| 26 | Dual language and mix voices cannot run together (enabling dual keeps a single primary voice). | `kitchen-board.tsx`; session | Written |
+| 27 | “+ add new lang” in a Kitchen lang dropdown opens the source editor for that site; language fields have Label / Code / Filter descriptions. | `source-editor-aside.tsx`; `kitchen-board.tsx` | Written |

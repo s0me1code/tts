@@ -1,26 +1,45 @@
 /**
- * Kitchen resume state: last voice + source selection.
- * Client-only (localStorage), same pattern as Saved picks.
+ * Kitchen resume state: voices + source selection + dual-language side.
+ * Language is a session layer under one Saved pick (not a second pick).
+ * Client-only (localStorage).
  */
 
 export type KitchenSourceMode = "paste" | "source"
 
 export type KitchenSession = {
-  selectedVoiceId: string | null
+  /** Mix-voices / single: one or more selected catalog voices. */
+  selectedVoiceIds: string[]
+  /** Dual-language secondary side voice (ignored when dualLanguage is false). */
+  secondaryVoiceId: string | null
   selectedCollectionId: string | null
+  /** Dual-language L2 voice collection filter (independent of primary). */
+  secondaryCollectionId: string | null
   sourceMode: KitchenSourceMode
   selectedPickId: string | null
   selectedPlaylistId: string | null
+  dualLanguage: boolean
+  /** Dual second side mode (paste text vs same pick / source). */
+  secondarySourceMode: KitchenSourceMode
+  /** Language for primary side (pick or paste). */
+  primaryLanguageCode: string | null
+  /** Language for secondary dual side. */
+  secondaryLanguageCode: string | null
 }
 
 const STORAGE_KEY = "tts.kitchen-session.v1"
 
 const EMPTY: KitchenSession = {
-  selectedVoiceId: null,
+  selectedVoiceIds: [],
+  secondaryVoiceId: null,
   selectedCollectionId: null,
+  secondaryCollectionId: null,
   sourceMode: "paste",
   selectedPickId: null,
   selectedPlaylistId: null,
+  dualLanguage: false,
+  secondarySourceMode: "source",
+  primaryLanguageCode: null,
+  secondaryLanguageCode: null,
 }
 
 function isBrowser(): boolean {
@@ -31,6 +50,15 @@ function isSourceMode(value: unknown): value is KitchenSourceMode {
   return value === "paste" || value === "source"
 }
 
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((v): v is string => typeof v === "string" && v.length > 0)
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null
+}
+
 export function loadKitchenSession(): KitchenSession {
   if (!isBrowser()) return { ...EMPTY }
   try {
@@ -39,20 +67,31 @@ export function loadKitchenSession(): KitchenSession {
     const parsed = JSON.parse(raw) as unknown
     if (!parsed || typeof parsed !== "object") return { ...EMPTY }
     const r = parsed as Record<string, unknown>
+
+    let selectedVoiceIds = asStringArray(r.selectedVoiceIds)
+    // Migrate v1 single selectedVoiceId.
+    if (
+      selectedVoiceIds.length === 0 &&
+      typeof r.selectedVoiceId === "string" &&
+      r.selectedVoiceId
+    ) {
+      selectedVoiceIds = [r.selectedVoiceId]
+    }
+
     return {
-      selectedVoiceId:
-        typeof r.selectedVoiceId === "string" ? r.selectedVoiceId : null,
-      selectedCollectionId:
-        typeof r.selectedCollectionId === "string"
-          ? r.selectedCollectionId
-          : null,
+      selectedVoiceIds,
+      secondaryVoiceId: asNullableString(r.secondaryVoiceId),
+      selectedCollectionId: asNullableString(r.selectedCollectionId),
+      secondaryCollectionId: asNullableString(r.secondaryCollectionId),
       sourceMode: isSourceMode(r.sourceMode) ? r.sourceMode : "paste",
-      selectedPickId:
-        typeof r.selectedPickId === "string" ? r.selectedPickId : null,
-      selectedPlaylistId:
-        typeof r.selectedPlaylistId === "string"
-          ? r.selectedPlaylistId
-          : null,
+      selectedPickId: asNullableString(r.selectedPickId),
+      selectedPlaylistId: asNullableString(r.selectedPlaylistId),
+      dualLanguage: r.dualLanguage === true,
+      secondarySourceMode: isSourceMode(r.secondarySourceMode)
+        ? r.secondarySourceMode
+        : "source",
+      primaryLanguageCode: asNullableString(r.primaryLanguageCode),
+      secondaryLanguageCode: asNullableString(r.secondaryLanguageCode),
     }
   } catch {
     return { ...EMPTY }
@@ -64,11 +103,17 @@ export function saveKitchenSession(session: KitchenSession): void {
   localStorage.setItem(
     STORAGE_KEY,
     JSON.stringify({
-      selectedVoiceId: session.selectedVoiceId,
+      selectedVoiceIds: session.selectedVoiceIds,
+      secondaryVoiceId: session.secondaryVoiceId,
       selectedCollectionId: session.selectedCollectionId,
+      secondaryCollectionId: session.secondaryCollectionId,
       sourceMode: session.sourceMode,
       selectedPickId: session.selectedPickId,
       selectedPlaylistId: session.selectedPlaylistId,
+      dualLanguage: session.dualLanguage,
+      secondarySourceMode: session.secondarySourceMode,
+      primaryLanguageCode: session.primaryLanguageCode,
+      secondaryLanguageCode: session.secondaryLanguageCode,
     })
   )
 }

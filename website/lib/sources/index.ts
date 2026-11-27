@@ -20,6 +20,14 @@ export {
 } from "./paths"
 export type { ChapterBatchItem } from "./paths"
 export {
+  defaultLanguageCode,
+  defaultOtherLanguage,
+  languageFilterValue,
+  languageLabel,
+  selectableLanguages,
+  sourceSupportsLanguagePicker,
+} from "./languages"
+export {
   bumpSavedPickChapter,
   createSavedPick,
   listSavedPicksWithSites,

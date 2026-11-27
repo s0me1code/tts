@@ -29,36 +29,65 @@ describe("kitchen-session", () => {
 
   it("returns empty defaults when nothing is stored", () => {
     expect(loadKitchenSession()).toEqual({
-      selectedVoiceId: null,
+      selectedVoiceIds: [],
+      secondaryVoiceId: null,
       selectedCollectionId: null,
+      secondaryCollectionId: null,
       sourceMode: "paste",
       selectedPickId: null,
       selectedPlaylistId: null,
+      dualLanguage: false,
+      secondarySourceMode: "source",
+      primaryLanguageCode: null,
+      secondaryLanguageCode: null,
     })
   })
 
-  it("round-trips voice, collection, mode, saved pick, and playlist", () => {
+  it("round-trips language layer under one pick", () => {
     saveKitchenSession({
-      selectedVoiceId: "voice-1",
+      selectedVoiceIds: ["voice-1"],
+      secondaryVoiceId: "voice-zh",
       selectedCollectionId: "col-fav",
+      secondaryCollectionId: "col-zh",
       sourceMode: "source",
       selectedPickId: "pick-shadow",
       selectedPlaylistId: "pl-morning",
+      dualLanguage: true,
+      secondarySourceMode: "source",
+      primaryLanguageCode: "en",
+      secondaryLanguageCode: "zh",
     })
     expect(loadKitchenSession()).toEqual({
-      selectedVoiceId: "voice-1",
+      selectedVoiceIds: ["voice-1"],
+      secondaryVoiceId: "voice-zh",
       selectedCollectionId: "col-fav",
+      secondaryCollectionId: "col-zh",
       sourceMode: "source",
       selectedPickId: "pick-shadow",
       selectedPlaylistId: "pl-morning",
+      dualLanguage: true,
+      secondarySourceMode: "source",
+      primaryLanguageCode: "en",
+      secondaryLanguageCode: "zh",
     })
+  })
+
+  it("migrates legacy selectedVoiceId to selectedVoiceIds", () => {
+    localStorage.setItem(
+      "tts.kitchen-session.v1",
+      JSON.stringify({
+        selectedVoiceId: "legacy-voice",
+        sourceMode: "paste",
+      })
+    )
+    expect(loadKitchenSession().selectedVoiceIds).toEqual(["legacy-voice"])
   })
 
   it("ignores invalid sourceMode", () => {
     localStorage.setItem(
       "tts.kitchen-session.v1",
       JSON.stringify({
-        selectedVoiceId: "v",
+        selectedVoiceIds: ["v"],
         sourceMode: "nope",
         selectedPickId: "p",
       })

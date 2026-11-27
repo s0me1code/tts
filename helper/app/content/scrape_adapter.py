@@ -144,8 +144,18 @@ def _extract_chapter_body(html: str) -> str | None:
     return best if best_len > 0 else None
 
 
-def search_scrape(adapter: dict[str, Any], query: str, page: int = 1) -> list[dict[str, str]]:
-    url = build_search_url(adapter, query.strip(), max(1, int(page)))
+def search_scrape(
+    adapter: dict[str, Any],
+    query: str,
+    page: int = 1,
+    language_filter: str | None = None,
+) -> list[dict[str, str]]:
+    url = build_search_url(
+        adapter,
+        query.strip(),
+        max(1, int(page)),
+        language_filter=language_filter,
+    )
     html = http_get_text(url)
     base = normalize_base_url(str(adapter.get("baseUrl") or ""))
     results: list[dict[str, str]] = []

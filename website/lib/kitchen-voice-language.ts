@@ -1,0 +1,66 @@
+/**
+ * Map content-source language codes (en, zh, …) to catalog voice language tags
+ * (American English, Mandarin Chinese, …).
+ */
+
+import type { SourceLanguage } from "@/lib/sources/types"
+
+/** Source BCP-ish code → voice tag names that may speak that content. */
+const SOURCE_TO_VOICE_TAGS: Record<string, readonly string[]> = {
+  en: ["American English", "British English"],
+  zh: ["Mandarin Chinese"],
+  ja: ["Japanese"],
+  es: ["Spanish"],
+  fr: ["French"],
+  hi: ["Hindi"],
+  it: ["Italian"],
+  pt: ["Brazilian Portuguese"],
+}
+
+/** Paste-mode language choices (also used when a site has no languages list). */
+export const PASTE_LANGUAGE_OPTIONS: SourceLanguage[] = [
+  { code: "en", label: "English" },
+  { code: "zh", label: "Chinese" },
+  { code: "ja", label: "Japanese" },
+  { code: "es", label: "Spanish" },
+  { code: "fr", label: "French" },
+  { code: "hi", label: "Hindi" },
+  { code: "it", label: "Italian" },
+  { code: "pt", label: "Portuguese" },
+]
+
+/** Kitchen → Google Translate target codes. */
+export const TRANSLATE_TARGET_BY_CODE: Record<string, string> = {
+  en: "en",
+  zh: "zh-CN",
+  ja: "ja",
+  es: "es",
+  fr: "fr",
+  hi: "hi",
+  it: "it",
+  pt: "pt",
+}
+
+export function voiceTagsForSourceLanguage(
+  languageCode: string | null | undefined
+): readonly string[] | null {
+  if (!languageCode || languageCode === "any") return null
+  return SOURCE_TO_VOICE_TAGS[languageCode] ?? null
+}
+
+export function voiceMatchesSourceLanguage(
+  voiceLanguageTag: string | null | undefined,
+  languageCode: string | null | undefined
+): boolean {
+  const tags = voiceTagsForSourceLanguage(languageCode)
+  if (tags == null) return true
+  if (!voiceLanguageTag) return false
+  return tags.includes(voiceLanguageTag)
+}
+
+export function translateTargetForLanguageCode(
+  languageCode: string | null | undefined
+): string | null {
+  if (!languageCode) return null
+  return TRANSLATE_TARGET_BY_CODE[languageCode] ?? null
+}

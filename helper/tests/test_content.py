@@ -45,6 +45,12 @@ class ContentUrlsTest(unittest.TestCase):
             "https://novelphoenix.test/novel/shadow-slave/chapter-1",
         )
 
+    def test_build_search_appends_country_filter(self) -> None:
+        self.assertEqual(
+            build_search_url(PHOENIX, "shadow", 1, language_filter="4"),
+            "https://novelphoenix.test/search?keyword=shadow&page=1&country=4",
+        )
+
 
 class ContentApiTest(unittest.TestCase):
     def test_search_parses_novels_list(self) -> None:

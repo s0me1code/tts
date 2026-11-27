@@ -33,11 +33,23 @@ def join_url(base_url: str, path: str) -> str:
     return f"{base}/{rel}"
 
 
-def build_search_url(adapter: dict[str, Any], query: str, page: int = 1) -> str:
-    return join_url(
-        str(adapter["baseUrl"]),
-        fill(str(adapter["searchPath"]), {"query": query, "page": page}),
-    )
+def build_search_url(
+    adapter: dict[str, Any],
+    query: str,
+    page: int = 1,
+    language_filter: str | None = None,
+) -> str:
+    """Build search URL. Optional language_filter is Phoenix country_id (appended as country=)."""
+    vars: dict[str, str | int] = {"query": query, "page": page}
+    if language_filter:
+        vars["country"] = language_filter
+    path = str(adapter["searchPath"])
+    url = join_url(str(adapter["baseUrl"]), fill(path, vars))
+    # When searchPath has no {country} placeholder, append as query param.
+    if language_filter and "{country}" not in path:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}country={quote(str(language_filter), safe='')}"
+    return url
 
 
 def build_api_chapter_url(adapter: dict[str, Any], novel_id: str, n: int) -> str:
