@@ -7,6 +7,7 @@ import {
   createCollection,
   deleteCollection,
   setVoiceInCollection,
+  setVoicesInCollection,
   updateCollection,
 } from "@/db/collections"
 import type { Visibility } from "@/db/schema"
@@ -76,6 +77,22 @@ export async function setVoiceInCollectionAction(input: {
     accountId: account.id,
     collectionId: input.collectionId,
     voiceId: input.voiceId,
+    included: input.included,
+  })
+  revalidateCollections(input.collectionId)
+  return { ok: true as const }
+}
+
+export async function setVoicesInCollectionAction(input: {
+  collectionId: string
+  voiceIds: string[]
+  included: boolean
+}) {
+  const account = await requireAccount()
+  await setVoicesInCollection({
+    accountId: account.id,
+    collectionId: input.collectionId,
+    voiceIds: input.voiceIds,
     included: input.included,
   })
   revalidateCollections(input.collectionId)

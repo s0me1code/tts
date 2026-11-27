@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
 
 import { db } from "./index"
 import {
@@ -447,4 +447,72 @@ export async function removeVoiceFromCollection(input: {
   voiceId: string
 }): Promise<void> {
   await setVoiceInCollection({ ...input, included: false })
+}
+
+/** Add or remove many voices in one collection update. */
+export async function setVoicesInCollection(input: {
+  accountId: string
+  collectionId: string
+  voiceIds: string[]
+  included: boolean
+}): Promise<void> {
+  const voiceIds = [...new Set(input.voiceIds.filter(Boolean))]
+  if (voiceIds.length === 0) return
+
+  const database = db()
+  const [owned] = await database
+    .select({ id: collections.id })
+    .from(collections)
+    .where(
+      and(
+        eq(collections.id, input.collectionId),
+        eq(collections.accountId, input.accountId)
+      )
+    )
+    .limit(1)
+  if (!owned) throw new Error("collection not found")
+
+  if (!input.included) {
+    await database
+      .delete(collectionVoices)
+      .where(
+        and(
+          eq(collectionVoices.collectionId, input.collectionId),
+          inArray(collectionVoices.voiceId, voiceIds)
+        )
+      )
+    await database
+      .update(collections)
+      .set({ updatedAt: new Date() })
+      .where(eq(collections.id, input.collectionId))
+    return
+  }
+
+  const [{ maxPosition }] = await database
+    .select({
+      maxPosition: sql<number | null>`max(${collectionVoices.position})`,
+    })
+    .from(collectionVoices)
+    .where(eq(collectionVoices.collectionId, input.collectionId))
+
+  let nextPosition = (maxPosition ?? -1) + 1
+  const rows = voiceIds.map((voiceId) => {
+    const position = nextPosition
+    nextPosition += 1
+    return {
+      collectionId: input.collectionId,
+      voiceId,
+      position,
+    }
+  })
+
+  await database
+    .insert(collectionVoices)
+    .values(rows)
+    .onConflictDoNothing()
+
+  await database
+    .update(collections)
+    .set({ updatedAt: new Date() })
+    .where(eq(collections.id, input.collectionId))
 }

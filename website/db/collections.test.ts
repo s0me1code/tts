@@ -11,6 +11,7 @@ import {
   listMineCollections,
   listPublicCollections,
   setVoiceInCollection,
+  setVoicesInCollection,
   updateCollection,
 } from "./collections"
 import { db } from "./index"
@@ -111,6 +112,44 @@ describe("collections against hosted Postgres", () => {
       collectionId: collection.id,
       accountId: account.id,
     })
+  })
+
+  it("adds multiple voices to a collection in one call", async () => {
+    const workosUserId = `${prefix}-bulk`
+    ids.push(workosUserId)
+
+    const account = await upsertAccountFromWorkos({
+      workosUserId,
+      email: "bulk@example.com",
+    })
+    const cards = await listVoiceCards()
+    expect(cards.length).toBeGreaterThanOrEqual(2)
+    const voiceIds = cards.slice(0, 2).map((card) => card.id)
+
+    const collection = await createCollection({
+      accountId: account.id,
+      name: "Bulk picks",
+    })
+
+    await setVoicesInCollection({
+      accountId: account.id,
+      collectionId: collection.id,
+      voiceIds,
+      included: true,
+    })
+
+    const mine = await listMineCollections(account.id)
+    expect(mine.find((item) => item.id === collection.id)?.voiceCount).toBe(2)
+
+    await setVoicesInCollection({
+      accountId: account.id,
+      collectionId: collection.id,
+      voiceIds: [voiceIds[0]!],
+      included: false,
+    })
+
+    const after = await listMineCollections(account.id)
+    expect(after.find((item) => item.id === collection.id)?.voiceCount).toBe(1)
   })
 
   it("hides private collections from other viewers", async () => {

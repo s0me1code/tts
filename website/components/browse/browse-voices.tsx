@@ -9,9 +9,11 @@ import {
   AddToCollectionButton,
   type CollectionPickerItem,
 } from "@/components/collections/add-to-collection-button"
+import { BulkAddToCollectionBar } from "@/components/collections/bulk-add-to-collection-bar"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { VoteButton } from "@/components/votes/vote-button"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
@@ -222,6 +224,8 @@ function VoiceCardView({
   voice,
   selected,
   onSelect,
+  checked,
+  onCheckedChange,
   index,
   signedIn,
   collections,
@@ -232,6 +236,8 @@ function VoiceCardView({
   voice: VoiceCard
   selected: boolean
   onSelect: () => void
+  checked: boolean
+  onCheckedChange: (next: boolean) => void
   index: number
   signedIn: boolean
   collections: CollectionPickerItem[]
@@ -282,14 +288,16 @@ function VoiceCardView({
           "focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none",
           selected
             ? "z-[1] scale-[1.02] shadow-lg ring-2 ring-white ring-offset-2 ring-offset-background"
-            : "ring-0",
+            : checked
+              ? "ring-2 ring-white/80 ring-offset-2 ring-offset-background"
+              : "ring-0",
           previewTone(voice)
         )}
       >
         <div className="pointer-events-none absolute inset-0 [background-image:radial-gradient(circle_at_20%_20%,white_0.5px,transparent_0.6px)] [background-size:10px_10px] opacity-30" />
         {selected ? (
           <span className="absolute top-3 left-3 z-[1] rounded-md bg-white px-2 py-0.5 text-sm font-medium text-foreground">
-            Selected
+            Detail
           </span>
         ) : null}
         <div
@@ -334,6 +342,21 @@ function VoiceCardView({
           className="bg-white/90 text-foreground hover:bg-white"
         />
       </div>
+      {signedIn ? (
+        <div
+          className="absolute bottom-2 left-2 z-[2]"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <Checkbox
+            checked={checked}
+            onCheckedChange={(value) => onCheckedChange(value === true)}
+            aria-label={`Select ${voice.name} for collection`}
+            data-testid={`voice-check-${voice.engineVoiceId}`}
+            className="size-5 border-white/80 bg-white/90 data-checked:border-white data-checked:bg-white data-checked:text-foreground"
+          />
+        </div>
+      ) : null}
     </motion.div>
   )
 }
@@ -653,6 +676,9 @@ export function BrowseVoices({
 }) {
   const setAside = useSetInsetAside()
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [checkedIds, setCheckedIds] = React.useState<Set<string>>(
+    () => new Set()
+  )
   const [filtersReady, setFiltersReady] = React.useState(false)
   const [search, setSearch] = React.useState("")
   const [genders, setGenders] = React.useState<Set<string>>(() => new Set())
@@ -764,6 +790,22 @@ export function BrowseVoices({
   }, [filtered, selectedId])
 
   React.useEffect(() => {
+    setCheckedIds((prev) => {
+      if (prev.size === 0) return prev
+      const visible = new Set(filtered.map((voice) => voice.id))
+      let changed = false
+      const next = new Set<string>()
+      for (const id of prev) {
+        if (visible.has(id)) next.add(id)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [filtered])
+
+  const checkedVoiceIds = React.useMemo(() => [...checkedIds], [checkedIds])
+
+  React.useEffect(() => {
     if (!selected) {
       setAside(null)
       return
@@ -817,39 +859,65 @@ export function BrowseVoices({
         activeCount={activeFilterCount}
         voiceCountLabel={voiceCountLabel}
       />
-      <div className="min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pr-3">
-        {filtered.length === 0 ? (
-          <p className="py-12 text-center text-base text-muted-foreground">
-            No voices match these filters.
-          </p>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {filtered.map((voice, index) => (
-              <VoiceCardView
-                key={voice.id}
-                voice={voice}
-                index={index}
-                selected={selectedId === voice.id}
-                onSelect={() => {
-                  if (selectedId === voice.id) {
-                    samplePlayer.stop()
-                    setSelectedId(null)
-                    return
-                  }
-                  setSelectedId(voice.id)
-                  if (voice.hasProcessedSample) {
-                    void samplePlayer.play(voice.id, "processed")
-                  }
-                }}
-                signedIn={signedIn}
-                collections={pickerFor(voice.id)}
-                vote={votesByVoiceId[voice.id] ?? null}
-                canVote={canVote}
-                onVisibleSample={onVisibleSample}
-              />
-            ))}
-          </div>
-        )}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pr-3">
+          {filtered.length === 0 ? (
+            <p className="py-12 text-center text-base text-muted-foreground">
+              No voices match these filters.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+              {filtered.map((voice, index) => (
+                <VoiceCardView
+                  key={voice.id}
+                  voice={voice}
+                  index={index}
+                  selected={selectedId === voice.id}
+                  onSelect={() => {
+                    if (selectedId === voice.id) {
+                      samplePlayer.stop()
+                      setSelectedId(null)
+                      return
+                    }
+                    setSelectedId(voice.id)
+                    if (voice.hasProcessedSample) {
+                      void samplePlayer.play(voice.id, "processed")
+                    }
+                  }}
+                  checked={checkedIds.has(voice.id)}
+                  onCheckedChange={(next) => {
+                    setCheckedIds((prev) => {
+                      const copy = new Set(prev)
+                      if (next) copy.add(voice.id)
+                      else copy.delete(voice.id)
+                      return copy
+                    })
+                  }}
+                  signedIn={signedIn}
+                  collections={pickerFor(voice.id)}
+                  vote={votesByVoiceId[voice.id] ?? null}
+                  canVote={canVote}
+                  onVisibleSample={onVisibleSample}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        {signedIn ? (
+          <BulkAddToCollectionBar
+            voiceIds={checkedVoiceIds}
+            filteredCount={filtered.length}
+            allFilteredSelected={
+              filtered.length > 0 &&
+              filtered.every((voice) => checkedIds.has(voice.id))
+            }
+            collections={collections}
+            onSelectAll={() =>
+              setCheckedIds(new Set(filtered.map((voice) => voice.id)))
+            }
+            onClear={() => setCheckedIds(new Set())}
+          />
+        ) : null}
       </div>
     </div>
   )
