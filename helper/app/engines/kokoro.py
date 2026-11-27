@@ -220,10 +220,16 @@ def synthesize(
 
     from kokoro import KModel, KPipeline
 
-    kmodel = KModel(
-        repo_id=KOKORO_HF_REPO,
-        config=str(config_file),
-        model=str(model_file),
+    # KPipeline only applies `device` when it constructs the model itself;
+    # a passed-in KModel stays on CPU unless we move it.
+    kmodel = (
+        KModel(
+            repo_id=KOKORO_HF_REPO,
+            config=str(config_file),
+            model=str(model_file),
+        )
+        .to(device)
+        .eval()
     )
     pipeline = KPipeline(
         lang_code=lang_code,
