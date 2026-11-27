@@ -128,6 +128,8 @@ export async function getCollectionForViewer(
       modelId: voices.modelId,
       modelName: models.name,
       engineVoiceId: voices.engineVoiceId,
+      originalSampleKey: voices.originalSampleKey,
+      processedSampleKey: voices.processedSampleKey,
       tagName: tags.name,
       position: collectionVoices.position,
     })
@@ -154,6 +156,8 @@ export async function getCollectionForViewer(
       modelId: voice.modelId,
       modelName: voice.modelName,
       engineVoiceId: voice.engineVoiceId,
+      hasOriginalSample: Boolean(voice.originalSampleKey),
+      hasProcessedSample: Boolean(voice.processedSampleKey),
       tags: voice.tagName ? [voice.tagName] : [],
       position: voice.position,
     })
@@ -165,6 +169,8 @@ export async function getCollectionForViewer(
     modelId: entry.modelId,
     modelName: entry.modelName,
     engineVoiceId: entry.engineVoiceId,
+    hasOriginalSample: entry.hasOriginalSample,
+    hasProcessedSample: entry.hasProcessedSample,
     tags: entry.tags,
   }))
 

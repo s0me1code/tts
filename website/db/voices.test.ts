@@ -8,9 +8,12 @@ import { KOKORO_MODEL_ID, KOKORO_SPEAKERS } from "./kokoro-voices"
 import { models, voices } from "./schema"
 import {
   getVoiceInstallInfo,
+  getVoiceSampleObjectKey,
   listVoiceCards,
   seedKokoroCatalog,
+  setVoiceProcessedSampleKey,
 } from "./voices"
+import { kokoroProcessedSampleKey } from "./kokoro-voices"
 
 config({ path: resolve(import.meta.dirname, "../../.env") })
 config({ path: resolve(import.meta.dirname, "../.env.local"), override: true })
@@ -79,5 +82,30 @@ describe("Kokoro catalog against hosted Postgres", () => {
     expect(info!.modelId).toBe(KOKORO_MODEL_ID)
     expect(info!.sizeBytes).toBeGreaterThan(0)
     expect(info!.hardwareRequirements.length).toBeGreaterThan(0)
+  })
+
+  it("keeps original sample null for Kokoro and accepts processed key", async () => {
+    const key = kokoroProcessedSampleKey("af_heart")
+    await setVoiceProcessedSampleKey("af_heart", key)
+
+    const [voice] = await db()
+      .select()
+      .from(voices)
+      .where(eq(voices.engineVoiceId, "af_heart"))
+      .limit(1)
+
+    expect(voice).toBeTruthy()
+    expect(voice!.originalSampleKey).toBeNull()
+    expect(voice!.processedSampleKey).toBe(key)
+
+    const original = await getVoiceSampleObjectKey(voice!.id, "original")
+    const processed = await getVoiceSampleObjectKey(voice!.id, "processed")
+    expect(original).toBeNull()
+    expect(processed).toBe(key)
+
+    const cards = await listVoiceCards()
+    const heart = cards.find((c) => c.engineVoiceId === "af_heart")
+    expect(heart!.hasOriginalSample).toBe(false)
+    expect(heart!.hasProcessedSample).toBe(true)
   })
 })

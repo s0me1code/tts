@@ -15,15 +15,32 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
+import {
+  samplePlayerKey,
+  useVoiceSamplePlayer,
+} from "@/hooks/use-voice-sample-player"
 import { easeInOutTransition } from "@/lib/animation"
+import {
+  readStoredBrowseVoiceFilters,
+  writeStoredBrowseVoiceFilters,
+} from "@/lib/browse-voice-filters"
 import {
   fetchInstalledModels,
   formatModelSize,
   installHelperModel,
+  installVoiceSample,
 } from "@/lib/helper"
+import {
+  createSamplePrefetchQueue,
+  httpPrefetchRunner,
+} from "@/lib/sample-prefetch"
+import {
+  absoluteSiteSampleUrl,
+  siteSampleUrl,
+} from "@/lib/voice-sample"
 import { cn } from "@/lib/utils"
 import type { VoteState } from "@/db/votes"
-import type { VoiceCard, VoiceInstallInfo } from "@/db/voice-types"
+import type { VoiceCard, VoiceInstallInfo, VoiceSampleKind } from "@/db/voice-types"
 
 const GENDER_TAGS = ["Female", "Male"] as const
 
@@ -210,6 +227,7 @@ function VoiceCardView({
   collections,
   vote,
   canVote,
+  onVisibleSample,
 }: {
   voice: VoiceCard
   selected: boolean
@@ -219,7 +237,9 @@ function VoiceCardView({
   collections: CollectionPickerItem[]
   vote: VoteState | null
   canVote: boolean
+  onVisibleSample?: (voice: VoiceCard, visible: boolean) => void
 }) {
+  const rootRef = React.useRef<HTMLDivElement>(null)
   const gender = voice.tags.find((t) =>
     GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
   )
@@ -227,8 +247,24 @@ function VoiceCardView({
     (t) => !GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
   )
 
+  React.useEffect(() => {
+    const node = rootRef.current
+    if (!node || !onVisibleSample || !voice.hasProcessedSample) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          onVisibleSample(voice, entry.isIntersecting)
+        }
+      },
+      { root: null, rootMargin: "80px", threshold: 0.15 }
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [onVisibleSample, voice])
+
   return (
     <motion.div
+      ref={rootRef}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...easeInOutTransition, delay: Math.min(index, 12) * 0.03 }}
@@ -252,11 +288,16 @@ function VoiceCardView({
       >
         <div className="pointer-events-none absolute inset-0 [background-image:radial-gradient(circle_at_20%_20%,white_0.5px,transparent_0.6px)] [background-size:10px_10px] opacity-30" />
         {selected ? (
-          <span className="absolute top-3 right-3 z-[1] rounded-md bg-white px-2 py-0.5 text-sm font-medium text-foreground">
+          <span className="absolute top-3 left-3 z-[1] rounded-md bg-white px-2 py-0.5 text-sm font-medium text-foreground">
             Selected
           </span>
         ) : null}
-        <div className="relative flex flex-col gap-1 pr-10">
+        <div
+          className={cn(
+            "relative flex flex-col gap-1 pr-16",
+            selected && "pt-7"
+          )}
+        >
           <span className="font-heading text-xl leading-tight font-medium text-white">
             {voice.name}
           </span>
@@ -275,7 +316,7 @@ function VoiceCardView({
           ) : null}
         </div>
       </button>
-      <div className="absolute top-2 left-2 z-[2] flex gap-1">
+      <div className="absolute top-2 right-2 z-[2] flex gap-1">
         <AddToCollectionButton
           voiceId={voice.id}
           testId={`add-to-collection-${voice.engineVoiceId}`}
@@ -297,19 +338,65 @@ function VoiceCardView({
   )
 }
 
-function SampleRow({ label }: { label: string }) {
+function SampleRow({
+  label,
+  voiceId,
+  kind,
+  available,
+  testId,
+  player,
+}: {
+  label: string
+  voiceId: string
+  kind: VoiceSampleKind
+  available: boolean
+  testId: string
+  player: ReturnType<typeof useVoiceSamplePlayer>
+}) {
+  const key = samplePlayerKey(voiceId, kind)
+  const playing = player.playing && player.activeKey === key
+  const installing = player.installingKey === key
+
+  if (!available) {
+    return (
+      <button
+        type="button"
+        disabled
+        data-testid={testId}
+        className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 text-left text-base text-muted-foreground disabled:opacity-70"
+      >
+        <span className="flex size-8 items-center justify-center rounded-full bg-background ring-1 ring-border">
+          <HugeiconsIcon icon={PlayIcon} strokeWidth={2} className="size-4" />
+        </span>
+        <span className="flex-1 truncate">{label}</span>
+        <span className="text-sm">Unavailable</span>
+      </button>
+    )
+  }
+
   return (
-    <button
-      type="button"
-      disabled
-      className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 text-left text-base text-muted-foreground disabled:opacity-70"
-    >
-      <span className="flex size-8 items-center justify-center rounded-full bg-background ring-1 ring-border">
-        <HugeiconsIcon icon={PlayIcon} strokeWidth={2} className="size-4" />
-      </span>
-      <span className="flex-1 truncate">{label}</span>
-      <span className="text-sm">Soon</span>
-    </button>
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        onClick={() => void player.toggle(voiceId, kind)}
+        disabled={installing}
+        data-testid={testId}
+        className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 text-left text-base text-foreground transition-colors hover:bg-muted/50 disabled:opacity-70"
+      >
+        <span className="flex size-8 items-center justify-center rounded-full bg-background ring-1 ring-border">
+          <HugeiconsIcon icon={PlayIcon} strokeWidth={2} className="size-4" />
+        </span>
+        <span className="flex-1 truncate">{label}</span>
+        <span className="text-sm text-muted-foreground">
+          {installing ? "Installing…" : playing ? "Playing" : "Play"}
+        </span>
+      </button>
+      {player.error && player.activeKey === key ? (
+        <p className="text-sm text-destructive" data-testid={`${testId}-error`}>
+          {player.error}
+        </p>
+      ) : null}
+    </div>
   )
 }
 
@@ -321,6 +408,7 @@ function VoiceInspector({
   collections,
   vote,
   canVote,
+  player,
 }: {
   voice: VoiceCard
   installInfo: VoiceInstallInfo | null
@@ -329,6 +417,7 @@ function VoiceInspector({
   collections: CollectionPickerItem[]
   vote: VoteState | null
   canVote: boolean
+  player: ReturnType<typeof useVoiceSamplePlayer>
 }) {
   const { state } = useHelperStatus()
   const [modelStatus, setModelStatus] = React.useState<
@@ -487,10 +576,26 @@ function VoiceInspector({
           </div>
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2" data-testid="voice-samples">
           <p className="text-sm font-medium text-muted-foreground">Samples</p>
-          <SampleRow label="Original sample" />
-          <SampleRow label="Processed sample" />
+          {voice.hasOriginalSample ? (
+            <SampleRow
+              label="Original sample"
+              voiceId={voice.id}
+              kind="original"
+              available
+              testId="sample-original"
+              player={player}
+            />
+          ) : null}
+          <SampleRow
+            label="Processed sample"
+            voiceId={voice.id}
+            kind="processed"
+            available={voice.hasProcessedSample}
+            testId="sample-processed"
+            player={player}
+          />
         </div>
 
         <div className="mt-auto flex flex-col gap-2 pt-4">
@@ -548,9 +653,81 @@ export function BrowseVoices({
 }) {
   const setAside = useSetInsetAside()
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [filtersReady, setFiltersReady] = React.useState(false)
   const [search, setSearch] = React.useState("")
   const [genders, setGenders] = React.useState<Set<string>>(() => new Set())
   const [languages, setLanguages] = React.useState<Set<string>>(() => new Set())
+  const { state: helperState } = useHelperStatus()
+  const helperConnected = helperState === "connected"
+  const samplePlayer = useVoiceSamplePlayer(helperConnected)
+
+  React.useEffect(() => {
+    const stored = readStoredBrowseVoiceFilters()
+    if (stored) {
+      setSearch(stored.search)
+      setGenders(new Set(stored.genders))
+      setLanguages(new Set(stored.languages))
+    }
+    setFiltersReady(true)
+  }, [])
+
+  React.useEffect(() => {
+    if (!filtersReady) return
+    writeStoredBrowseVoiceFilters({
+      search,
+      genders: [...genders],
+      languages: [...languages],
+    })
+  }, [filtersReady, search, genders, languages])
+
+  function clearFilters() {
+    setSearch("")
+    setGenders(new Set())
+    setLanguages(new Set())
+  }
+
+  const prefetchRef = React.useRef(
+    createSamplePrefetchQueue(3, httpPrefetchRunner())
+  )
+
+  React.useEffect(() => {
+    prefetchRef.current.clear()
+    if (helperConnected) {
+      prefetchRef.current = createSamplePrefetchQueue(3, async (key) => {
+        const [voiceId, kind] = key.split(":")
+        if (!voiceId || (kind !== "processed" && kind !== "original")) return
+        await installVoiceSample(
+          voiceId,
+          kind,
+          absoluteSiteSampleUrl(voiceId, kind)
+        )
+      })
+    } else {
+      prefetchRef.current = createSamplePrefetchQueue(3, httpPrefetchRunner())
+    }
+  }, [helperConnected])
+
+  const onVisibleSample = React.useCallback(
+    (voice: VoiceCard, visible: boolean) => {
+      if (!voice.hasProcessedSample) return
+      const key = helperConnected
+        ? `${voice.id}:processed`
+        : siteSampleUrl(voice.id, "processed")
+      if (visible) prefetchRef.current.enqueue(key)
+      else prefetchRef.current.cancel(key)
+    },
+    [helperConnected]
+  )
+
+  React.useEffect(() => {
+    if (!selectedId) return
+    const selectedVoice = voices.find((v) => v.id === selectedId)
+    if (!selectedVoice?.hasProcessedSample) return
+    const key = helperConnected
+      ? `${selectedVoice.id}:processed`
+      : siteSampleUrl(selectedVoice.id, "processed")
+    prefetchRef.current.enqueue(key)
+  }, [selectedId, voices, helperConnected])
 
   const languageOptions = React.useMemo(
     () => collectLanguages(voices),
@@ -602,10 +779,9 @@ export function BrowseVoices({
         collections={pickerFor(selected.id)}
         vote={votesByVoiceId[selected.id] ?? null}
         canVote={canVote}
+        player={samplePlayer}
       />
     )
-
-    return () => setAside(null)
   }, [
     selected,
     installByVoiceId,
@@ -615,7 +791,10 @@ export function BrowseVoices({
     membershipByVoiceId,
     votesByVoiceId,
     canVote,
+    samplePlayer,
   ])
+
+  React.useEffect(() => () => setAside(null), [setAside])
 
   const voiceCountLabel =
     filtered.length === voices.length
@@ -634,11 +813,7 @@ export function BrowseVoices({
         onToggleLanguage={(tag) =>
           setLanguages((prev) => toggleInSet(prev, tag))
         }
-        onClear={() => {
-          setSearch("")
-          setGenders(new Set())
-          setLanguages(new Set())
-        }}
+        onClear={clearFilters}
         activeCount={activeFilterCount}
         voiceCountLabel={voiceCountLabel}
       />
@@ -655,15 +830,22 @@ export function BrowseVoices({
                 voice={voice}
                 index={index}
                 selected={selectedId === voice.id}
-                onSelect={() =>
-                  setSelectedId((current) =>
-                    current === voice.id ? null : voice.id
-                  )
-                }
+                onSelect={() => {
+                  if (selectedId === voice.id) {
+                    samplePlayer.stop()
+                    setSelectedId(null)
+                    return
+                  }
+                  setSelectedId(voice.id)
+                  if (voice.hasProcessedSample) {
+                    void samplePlayer.play(voice.id, "processed")
+                  }
+                }}
                 signedIn={signedIn}
                 collections={pickerFor(voice.id)}
                 vote={votesByVoiceId[voice.id] ?? null}
                 canVote={canVote}
+                onVisibleSample={onVisibleSample}
               />
             ))}
           </div>

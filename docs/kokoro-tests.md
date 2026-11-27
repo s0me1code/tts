@@ -19,3 +19,10 @@ Each row is a behavior this slice must pass under TDD. Real hosted Postgres, rea
 | 11 | Synthesizing when `kokoro-82m` is not installed fails with an installable / missing-model error, not a generic crash. | `helper/tests/test_kokoro_models.py` | Written |
 | 12 | Choosing any Kokoro voice while the model is missing prompts install and shows size and requirements first. | `website/e2e/kokoro.spec.ts` | Written |
 | 13 | After `kokoro-82m` is installed, any Kokoro voice can be used without a separate per-voice install. | `helper/tests/test_kokoro_models.py` (shared model install) | Written |
+| 14 | Voice rows allow null `original_sample_key`; Kokoro has no original. | `website/db/voices.test.ts` | Written |
+| 15 | Owner seed sets `processed_sample_key` (R2 key) for every Kokoro speaker after synth + upload. | `scripts/seed-kokoro-samples.py`; `website/db/voices.test.ts` | Written |
+| 16 | Sample stream route returns audio for `kind=processed` when keyed; 404 for missing original. | `website/app/api/voices/[voiceId]/sample/route.ts`; `website/e2e/kokoro.spec.ts` | Written |
+| 17 | Voice detail shows Processed player only for Kokoro (no Original row). | `website/e2e/kokoro.spec.ts` | Written |
+| 18 | Browse Voices prefetches processed samples for visible cards with concurrency capped at 3. | `website/lib/sample-prefetch.test.ts` | Written |
+| 19 | Helper stores samples as `voice-samples/{voice_id}-{kind}.mp3`; install from site URL is idempotent; GET serves local file. | `helper/tests/test_voice_samples.py` | Written |
+| 20 | With helper connected, Browse Voices installs then plays local sample; without helper, uses site stream. | `website/lib/voice-sample.test.ts`; `website/components/browse/browse-voices.tsx` | Written |

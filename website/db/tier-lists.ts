@@ -126,6 +126,8 @@ async function loadVoicesByIds(
       modelId: voices.modelId,
       modelName: models.name,
       engineVoiceId: voices.engineVoiceId,
+      originalSampleKey: voices.originalSampleKey,
+      processedSampleKey: voices.processedSampleKey,
       tagName: tags.name,
     })
     .from(voices)
@@ -149,6 +151,8 @@ async function loadVoicesByIds(
       modelId: row.modelId,
       modelName: row.modelName,
       engineVoiceId: row.engineVoiceId,
+      hasOriginalSample: Boolean(row.originalSampleKey),
+      hasProcessedSample: Boolean(row.processedSampleKey),
       tags: row.tagName ? [row.tagName] : [],
     }
   }

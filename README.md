@@ -25,4 +25,16 @@ pnpm dev
 
 Open `http://localhost:3000`. The header shows helper status. Deployed sites only accept a **prod** helper (`channel=prod`); plain `uvicorn` is `dev` and triggers an install prompt.
 
+### Kokoro processed samples
+
+After the catalog is seeded and `kokoro-82m` is installed locally:
+
+```bash
+# Needs ffmpeg, DATABASE_URL, and either wrangler (logged in) or
+# R2_ACCOUNT_ID + R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY (+ R2_BUCKET)
+python scripts/seed-kokoro-samples.py
+```
+
+Website sample streaming also needs those `R2_*` keys in `website/.env.local` (or the root `.env`).
+
 Build/install Linux prod helper: `helper/packaging/build-linux.sh` then download from `/downloads/` on the site (or run `helper/packaging/install-linux.sh`).

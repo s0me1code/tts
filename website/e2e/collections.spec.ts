@@ -128,14 +128,9 @@ test.describe("Voice Collections against real WorkOS and Postgres", () => {
     const heart = page.getByTestId("voice-card-af_heart")
     await expect(heart).toBeVisible({ timeout: 60_000 })
 
-    await page.getByTestId("add-to-collection-af_heart").click()
-    const dialog = page.getByTestId("add-to-collection-dialog")
-    await expect(dialog).toBeVisible()
-
-    const toggle = page.getByTestId(`collection-toggle-${favoritesId}`)
-    await toggle.click()
-    await expect(toggle).toContainText("Added")
-    await expect(toggle).toBeEnabled()
+    const save = page.getByTestId("add-to-collection-af_heart")
+    await save.click()
+    await expect(save).toHaveAttribute("aria-pressed", "true")
 
     await page.goto(`/voices/collections/${favoritesId}`)
     await expect(page.locator("h1")).toHaveText("Favorites")

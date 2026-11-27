@@ -87,6 +87,10 @@ export const voices = pgTable("voices", {
     .notNull()
     .references(() => models.id, { onDelete: "restrict" }),
   engineVoiceId: text("engine_voice_id").notNull().unique(),
+  /** R2 object key; null when this voice has no original clip (e.g. Kokoro). */
+  originalSampleKey: text("original_sample_key"),
+  /** R2 object key for the curated processed preview clip. */
+  processedSampleKey: text("processed_sample_key"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

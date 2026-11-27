@@ -5,6 +5,8 @@ export type VoiceCard = {
   modelId: string
   modelName: string
   engineVoiceId: string
+  hasOriginalSample: boolean
+  hasProcessedSample: boolean
 }
 
 export type VoiceInstallInfo = {
@@ -16,3 +18,5 @@ export type VoiceInstallInfo = {
   sizeBytes: number
   hardwareRequirements: string
 }
+
+export type VoiceSampleKind = "original" | "processed"

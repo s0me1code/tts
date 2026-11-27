@@ -2,6 +2,14 @@
 
 export const KOKORO_MODEL_ID = "kokoro-82m"
 
+/** Fixed phrase every Kokoro processed sample reads. */
+export const KOKORO_SAMPLE_PHRASE =
+  "Maybe that was the difference between a youth and a man. He was leaving many precious things behind in this pursuit, as well... things he was not willing to part with."
+
+export function kokoroProcessedSampleKey(engineVoiceId: string): string {
+  return `voices/${KOKORO_MODEL_ID}/${engineVoiceId}/processed.mp3`
+}
+
 export const KOKORO_MODEL = {
   id: KOKORO_MODEL_ID,
   name: "Kokoro 82M",

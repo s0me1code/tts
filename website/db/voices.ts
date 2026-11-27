@@ -7,9 +7,13 @@ import {
   KOKORO_SPEAKERS,
 } from "./kokoro-voices"
 import { models, tagGroups, tags, voiceTags, voices } from "./schema"
-import type { VoiceCard, VoiceInstallInfo } from "./voice-types"
+import type {
+  VoiceCard,
+  VoiceInstallInfo,
+  VoiceSampleKind,
+} from "./voice-types"
 
-export type { VoiceCard, VoiceInstallInfo }
+export type { VoiceCard, VoiceInstallInfo, VoiceSampleKind }
 
 const GENDER_GROUP = { id: "gender", name: "Gender" }
 const LANGUAGE_GROUP = { id: "language", name: "Language" }
@@ -129,6 +133,8 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
       modelId: voices.modelId,
       modelName: models.name,
       engineVoiceId: voices.engineVoiceId,
+      originalSampleKey: voices.originalSampleKey,
+      processedSampleKey: voices.processedSampleKey,
       tagName: tags.name,
     })
     .from(voices)
@@ -148,6 +154,8 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
         modelId: row.modelId,
         modelName: row.modelName,
         engineVoiceId: row.engineVoiceId,
+        hasOriginalSample: Boolean(row.originalSampleKey),
+        hasProcessedSample: Boolean(row.processedSampleKey),
       })
       continue
     }
@@ -157,6 +165,41 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
   }
 
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function getVoiceSampleObjectKey(
+  voiceId: string,
+  kind: VoiceSampleKind
+): Promise<string | null> {
+  const [row] = await db()
+    .select({
+      originalSampleKey: voices.originalSampleKey,
+      processedSampleKey: voices.processedSampleKey,
+    })
+    .from(voices)
+    .where(eq(voices.id, voiceId))
+    .limit(1)
+
+  if (!row) return null
+  return kind === "original" ? row.originalSampleKey : row.processedSampleKey
+}
+
+export async function setVoiceProcessedSampleKey(
+  engineVoiceId: string,
+  objectKey: string
+): Promise<void> {
+  const updated = await db()
+    .update(voices)
+    .set({
+      processedSampleKey: objectKey,
+      updatedAt: new Date(),
+    })
+    .where(eq(voices.engineVoiceId, engineVoiceId))
+    .returning({ id: voices.id })
+
+  if (updated.length === 0) {
+    throw new Error(`unknown voice engine_voice_id: ${engineVoiceId}`)
+  }
 }
 
 export async function getVoiceInstallInfo(
