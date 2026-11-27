@@ -32,7 +32,10 @@ After the catalog is seeded and `kokoro-82m` is installed locally:
 ```bash
 # Needs ffmpeg, DATABASE_URL, and either wrangler (logged in) or
 # R2_ACCOUNT_ID + R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY (+ R2_BUCKET)
+# Phrase text matches each voice language (a/b/j/z/e/f/h/i/p).
 python scripts/seed-kokoro-samples.py
+# Re-synthesize all languages after phrase changes:
+python scripts/seed-kokoro-samples.py --force
 ```
 
 Website sample streaming also needs those `R2_*` keys in `website/.env.local` (or the root `.env`).
