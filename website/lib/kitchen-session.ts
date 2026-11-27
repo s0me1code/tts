@@ -24,6 +24,11 @@ export type KitchenSession = {
   primaryLanguageCode: string | null
   /** Language for secondary dual side. */
   secondaryLanguageCode: string | null
+  /**
+   * Dual L2: translate L1 chapter text via helper Google Translate.
+   * When false, dual Source requires pasted L2 text.
+   */
+  useGoogleTranslate: boolean
 }
 
 const STORAGE_KEY = "tts.kitchen-session.v1"
@@ -40,6 +45,8 @@ const EMPTY: KitchenSession = {
   secondarySourceMode: "source",
   primaryLanguageCode: null,
   secondaryLanguageCode: null,
+  /** Default on so dual Source keeps the translate path. */
+  useGoogleTranslate: true,
 }
 
 function isBrowser(): boolean {
@@ -92,6 +99,8 @@ export function loadKitchenSession(): KitchenSession {
         : "source",
       primaryLanguageCode: asNullableString(r.primaryLanguageCode),
       secondaryLanguageCode: asNullableString(r.secondaryLanguageCode),
+      // Missing key (older sessions) → true so dual Source still translates.
+      useGoogleTranslate: r.useGoogleTranslate !== false,
     }
   } catch {
     return { ...EMPTY }
@@ -114,6 +123,7 @@ export function saveKitchenSession(session: KitchenSession): void {
       secondarySourceMode: session.secondarySourceMode,
       primaryLanguageCode: session.primaryLanguageCode,
       secondaryLanguageCode: session.secondaryLanguageCode,
+      useGoogleTranslate: session.useGoogleTranslate,
     })
   )
 }

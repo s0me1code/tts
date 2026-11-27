@@ -75,12 +75,24 @@ test.describe("Kitchen processing", () => {
     })
     await page.getByTestId("kitchen-dual-language").click()
     await expect(page.getByTestId("kitchen-secondary-source")).toBeVisible()
-    await expect(page.getByTestId("kitchen-secondary-mode")).toBeVisible()
+    await expect(
+      page.getByTestId("kitchen-use-google-translate")
+    ).toBeVisible()
+    await expect(
+      page.getByTestId("kitchen-use-google-translate")
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect(page.getByTestId("kitchen-secondary-mode")).toHaveCount(0)
     await expect(page.getByTestId("kitchen-secondary-lang-trigger")).toBeVisible()
+    await expect(page.getByTestId("kitchen-secondary-google-hint")).toBeVisible()
     await expect(page.getByTestId("kitchen-voices-secondary")).toBeVisible()
     await expect(
       page.getByTestId("kitchen-voices-secondary-collection")
     ).toBeVisible()
+    await page.getByTestId("kitchen-use-google-translate").click()
+    await expect(
+      page.getByTestId("kitchen-use-google-translate")
+    ).toHaveAttribute("aria-pressed", "false")
+    await expect(page.getByTestId("kitchen-secondary-mode")).toBeVisible()
     await page.getByTestId("kitchen-secondary-mode-paste").click()
     await expect(page.getByTestId("kitchen-secondary-text")).toBeVisible()
   })

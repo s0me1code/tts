@@ -66,6 +66,7 @@ import {
   type KitchenSourceMode,
 } from "@/lib/kitchen-session"
 import {
+  GOOGLE_TRANSLATE_LANGUAGE_OPTIONS,
   PASTE_LANGUAGE_OPTIONS,
   voiceMatchesSourceLanguage,
 } from "@/lib/kitchen-voice-language"
@@ -249,6 +250,8 @@ export function KitchenBoard({
   const [secondaryLanguageCode, setSecondaryLanguageCode] = React.useState<
     string | null
   >(null)
+  /** Dual L2 via helper Google Translate (default on). */
+  const [useGoogleTranslate, setUseGoogleTranslate] = React.useState(true)
   const [dualSkipPrompt, setDualSkipPrompt] =
     React.useState<DualSkipPrompt | null>(null)
   const [chapterDupPrompt, setChapterDupPrompt] =
@@ -281,6 +284,11 @@ export function KitchenBoard({
   const [fetchPreview, setFetchPreview] = React.useState<{
     chapter: number
     title: string
+    text: string
+  } | null>(null)
+  const [translatePreview, setTranslatePreview] = React.useState<{
+    chapter: number
+    languageCode: string
     text: string
   } | null>(null)
   const [previewing, setPreviewing] = React.useState(false)
@@ -370,12 +378,15 @@ export function KitchenBoard({
   }, [sourceMode, selectedPickSite])
 
   const secondaryLangOptions: SourceLanguage[] = React.useMemo(() => {
+    if (useGoogleTranslate) {
+      return GOOGLE_TRANSLATE_LANGUAGE_OPTIONS
+    }
     if (secondarySourceMode === "paste" || !selectedPickSite) {
       return PASTE_LANGUAGE_OPTIONS
     }
     const langs = selectableLanguages(selectedPickSite)
     return langs.length > 0 ? langs : PASTE_LANGUAGE_OPTIONS
-  }, [secondarySourceMode, selectedPickSite])
+  }, [useGoogleTranslate, secondarySourceMode, selectedPickSite])
 
   const dualAvailable = dualUnavailableReason == null
 
@@ -428,6 +439,7 @@ export function KitchenBoard({
     setSecondarySourceMode(session.secondarySourceMode)
     setPrimaryLanguageCode(session.primaryLanguageCode)
     setSecondaryLanguageCode(session.secondaryLanguageCode)
+    setUseGoogleTranslate(session.useGoogleTranslate)
 
     const voiceIds = session.selectedVoiceIds.filter((id) =>
       voices.some((v) => v.id === id)
@@ -529,6 +541,7 @@ export function KitchenBoard({
       secondarySourceMode,
       primaryLanguageCode,
       secondaryLanguageCode,
+      useGoogleTranslate,
     })
   }, [
     hydrated,
@@ -543,6 +556,7 @@ export function KitchenBoard({
     secondarySourceMode,
     primaryLanguageCode,
     secondaryLanguageCode,
+    useGoogleTranslate,
   ])
 
   function togglePrimaryVoice(voiceId: string) {
@@ -606,15 +620,20 @@ export function KitchenBoard({
     setDualLanguage(next)
     setSubmitError(null)
     setDualSkipPrompt(null)
-    if (!next) return
+    if (!next) {
+      setTranslatePreview(null)
+      return
+    }
     // Mix voices does not combine with dual language.
     setSelectedVoiceIds((prev) => (prev.length > 1 ? prev.slice(0, 1) : prev))
+    setUseGoogleTranslate(true)
     if (sourceMode === "paste") {
       setSecondarySourceMode("paste")
       const l1 = primaryLanguageCode ?? "en"
       setPrimaryLanguageCode(l1)
       const other =
-        PASTE_LANGUAGE_OPTIONS.find((l) => l.code !== l1)?.code ?? "zh"
+        GOOGLE_TRANSLATE_LANGUAGE_OPTIONS.find((l) => l.code !== l1)?.code ??
+        "zh"
       setSecondaryLanguageCode(other)
       return
     }
@@ -627,9 +646,55 @@ export function KitchenBoard({
           ? primaryLanguageCode
           : defaultLanguageCode(selectedPickSite)
       setPrimaryLanguageCode(l1)
-      const other = defaultOtherLanguage(selectedPickSite, l1)
+      const other =
+        GOOGLE_TRANSLATE_LANGUAGE_OPTIONS.find((l) => l.code !== l1)?.code ??
+        defaultOtherLanguage(selectedPickSite, l1)?.code ??
+        null
       setSecondarySourceMode("source")
-      setSecondaryLanguageCode(other?.code ?? null)
+      setSecondaryLanguageCode(other)
+    }
+  }
+
+  function setGoogleTranslateEnabled(next: boolean) {
+    setUseGoogleTranslate(next)
+    setSubmitError(null)
+    if (!next) {
+      setTranslatePreview(null)
+      if (
+        secondaryLanguageCode &&
+        !PASTE_LANGUAGE_OPTIONS.some((l) => l.code === secondaryLanguageCode) &&
+        !(
+          selectedPickSite &&
+          selectableLanguages(selectedPickSite).some(
+            (l) => l.code === secondaryLanguageCode
+          )
+        )
+      ) {
+        const fallback =
+          (selectedPickSite
+            ? defaultOtherLanguage(
+                selectedPickSite,
+                primaryLanguageCode ?? defaultLanguageCode(selectedPickSite)
+              )?.code
+            : null) ??
+          PASTE_LANGUAGE_OPTIONS.find((l) => l.code !== primaryLanguageCode)
+            ?.code ??
+          null
+        setSecondaryLanguageCode(fallback)
+      }
+      return
+    }
+    if (
+      secondaryLanguageCode &&
+      !GOOGLE_TRANSLATE_LANGUAGE_OPTIONS.some(
+        (l) => l.code === secondaryLanguageCode
+      )
+    ) {
+      const other =
+        GOOGLE_TRANSLATE_LANGUAGE_OPTIONS.find(
+          (l) => l.code !== primaryLanguageCode
+        )?.code ?? "zh"
+      setSecondaryLanguageCode(other)
     }
   }
 
@@ -973,9 +1038,15 @@ export function KitchenBoard({
       return
     }
     if (dualLanguage) {
-      if (sourceMode !== "paste" || secondarySourceMode !== "paste") {
+      if (sourceMode !== "paste") {
         setSubmitError(
-          "Dual language paste requires Paste on both sides (or Source on both for chapters)."
+          "Dual language paste requires Paste mode (or Source for chapters)."
+        )
+        return
+      }
+      if (!useGoogleTranslate && secondarySourceMode !== "paste") {
+        setSubmitError(
+          "Enable Google Translate or switch the second side to Paste."
         )
         return
       }
@@ -996,8 +1067,14 @@ export function KitchenBoard({
           setSubmitError(errA)
           return
         }
-        let l2Text = secondaryText.trim()
+        let l2Text = useGoogleTranslate ? "" : secondaryText.trim()
         if (!l2Text) {
+          if (!useGoogleTranslate) {
+            setSubmitError(
+              "Paste L2 text, or enable Google Translate to translate from L1."
+            )
+            return
+          }
           const translated = await helperTranslate({
             text: text.trim(),
             languageCode: secondaryLanguageCode,
@@ -1007,6 +1084,11 @@ export function KitchenBoard({
             return
           }
           l2Text = translated.text
+          setTranslatePreview({
+            chapter: 0,
+            languageCode: secondaryLanguageCode,
+            text: l2Text,
+          })
         }
         const errB = await enqueueWithVoice(secondaryVoice!, {
           text: l2Text,
@@ -1058,6 +1140,7 @@ export function KitchenBoard({
 
   async function onPreviewChapter() {
     setSubmitError(null)
+    setTranslatePreview(null)
     const range = await fetchChapterRangeMeta()
     if (!range || !selectedPick || !selectedPickSite) return
     setPreviewing(true)
@@ -1077,6 +1160,27 @@ export function KitchenBoard({
         title: chapter.title,
         text: chapter.text,
       })
+      if (
+        dualLanguage &&
+        useGoogleTranslate &&
+        secondaryLanguageCode
+      ) {
+        const translated = await helperTranslate({
+          text: chapter.text,
+          languageCode: secondaryLanguageCode,
+        })
+        if (!translated.ok) {
+          setSubmitError(
+            `L2 translate preview failed: ${translated.error}`
+          )
+          return
+        }
+        setTranslatePreview({
+          chapter: range.from,
+          languageCode: secondaryLanguageCode,
+          text: translated.text,
+        })
+      }
     } finally {
       setPreviewing(false)
     }
@@ -1105,6 +1209,12 @@ export function KitchenBoard({
     }
     if (!secondaryLanguageCode) {
       setSubmitError("Choose a second language.")
+      return
+    }
+    if (!useGoogleTranslate) {
+      setSubmitError(
+        "Enable Google Translate or paste L2 text (Paste mode on both sides)."
+      )
       return
     }
     setBatching(true)
@@ -1176,6 +1286,11 @@ export function KitchenBoard({
           })
           return
         }
+        setTranslatePreview({
+          chapter: n,
+          languageCode: secondaryLanguageCode,
+          text: translated.text,
+        })
         const errB = await enqueueWithVoice(secondaryVoice, {
           text: translated.text,
           sourceId: selectedPick.sourceId,
@@ -1273,9 +1388,15 @@ export function KitchenBoard({
     if (!range || !selectedPick || !selectedPickSite) return
 
     if (dualLanguage) {
-      if (sourceMode !== "source" || secondarySourceMode !== "source") {
+      if (sourceMode !== "source") {
         setSubmitError(
-          "Dual language chapter ranges need Source on both sides (or Paste on both for a one-shot)."
+          "Dual language chapter ranges need Source mode (or Paste for a one-shot)."
+        )
+        return
+      }
+      if (!useGoogleTranslate) {
+        setSubmitError(
+          "Enable Google Translate or paste L2 text."
         )
         return
       }
@@ -1699,10 +1820,7 @@ export function KitchenBoard({
               disabled={batching || previewing}
               onClick={() => {
                 if (dualLanguage) {
-                  if (
-                    sourceMode === "paste" &&
-                    secondarySourceMode === "paste"
-                  ) {
+                  if (sourceMode === "paste") {
                     void onSubmitPaste()
                     return
                   }
@@ -2162,36 +2280,60 @@ export function KitchenBoard({
               <p className="text-sm font-medium text-foreground">
                 Second language
               </p>
-              <div
-                className="inline-flex w-fit rounded-lg border border-border bg-muted/40 p-0.5"
-                data-testid="kitchen-secondary-mode"
-                role="group"
-                aria-label="Secondary source mode"
-              >
-                {(
-                  [
-                    ["paste", "Paste"],
-                    ["source", "Source"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    data-testid={`kitchen-secondary-mode-${value}`}
-                    aria-pressed={secondarySourceMode === value}
-                    onClick={() => setSecondarySourceMode(value)}
-                    className={cn(
-                      "rounded-md px-3 py-1 text-sm transition-colors",
-                      secondarySourceMode === value
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {!useGoogleTranslate ? (
+                <div
+                  className="inline-flex w-fit rounded-lg border border-border bg-muted/40 p-0.5"
+                  data-testid="kitchen-secondary-mode"
+                  role="group"
+                  aria-label="Secondary source mode"
+                >
+                  {(
+                    [
+                      ["paste", "Paste"],
+                      ["source", "Source"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      data-testid={`kitchen-secondary-mode-${value}`}
+                      aria-pressed={secondarySourceMode === value}
+                      onClick={() => setSecondarySourceMode(value)}
+                      className={cn(
+                        "rounded-md px-3 py-1 text-sm transition-colors",
+                        secondarySourceMode === value
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
+
+            <button
+              type="button"
+              data-testid="kitchen-use-google-translate"
+              aria-pressed={useGoogleTranslate}
+              onClick={() => setGoogleTranslateEnabled(!useGoogleTranslate)}
+              className={cn(
+                "inline-flex w-fit items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors",
+                useGoogleTranslate
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "border-border text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span
+                className={cn(
+                  "size-2 rounded-full",
+                  useGoogleTranslate ? "bg-primary" : "bg-muted-foreground/40"
+                )}
+                aria-hidden
+              />
+              Use Google Translate
+            </button>
 
             <div
               className="grid gap-1.5"
@@ -2215,6 +2357,7 @@ export function KitchenBoard({
                     return
                   }
                   setSecondaryLanguageCode(code)
+                  setTranslatePreview(null)
                 }}
               >
                 <SelectTrigger
@@ -2237,19 +2380,28 @@ export function KitchenBoard({
                       {lang.label}
                     </SelectItem>
                   ))}
-                  {selectedPickSite ? (
+                  {!useGoogleTranslate && selectedPickSite ? (
                     <SelectItem value="__add_lang__">+ add new lang</SelectItem>
                   ) : null}
                 </SelectContent>
               </Select>
             </div>
 
-            {secondarySourceMode === "paste" ? (
+            {useGoogleTranslate ? (
+              <p
+                className="text-sm text-muted-foreground"
+                data-testid="kitchen-secondary-google-hint"
+              >
+                {sourceMode === "source" && selectedPick
+                  ? `L2 text is Google-translated from each fetched chapter (${selectedPick.title}).`
+                  : "L2 text is Google-translated from the primary paste."}
+              </p>
+            ) : secondarySourceMode === "paste" ? (
               <textarea
                 data-testid="kitchen-secondary-text"
                 value={secondaryText}
                 onChange={(e) => setSecondaryText(e.target.value)}
-                placeholder="Paste the other-language text (or leave empty to translate from L1)…"
+                placeholder="Paste the other-language text…"
                 className="min-h-32 resize-none rounded-lg border border-border bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             ) : (
@@ -2257,11 +2409,39 @@ export function KitchenBoard({
                 className="text-sm text-muted-foreground"
                 data-testid="kitchen-secondary-pick-mirror"
               >
-                {selectedPick
-                  ? `Same pick · ${selectedPick.title}. L2 text is translated from each fetched chapter.`
-                  : "Choose a Saved pick above. Dual language reuses that pick."}
+                Enable Google Translate to translate L2 from each chapter, or
+                switch to Paste and supply L2 text yourself.
               </p>
             )}
+
+            {useGoogleTranslate && translatePreview ? (
+              <div
+                className="flex min-h-40 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3"
+                data-testid="kitchen-translate-preview"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">
+                      Translated
+                      {translatePreview.chapter > 0
+                        ? ` · ch ${translatePreview.chapter}`
+                        : ""}{" "}
+                      ·{" "}
+                      {secondaryLangOptions.find(
+                        (l) => l.code === translatePreview.languageCode
+                      )?.label ?? translatePreview.languageCode}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-xs text-muted-foreground">
+                    {translatePreview.text.split(/\s+/).filter(Boolean).length}{" "}
+                    words
+                  </p>
+                </div>
+                <pre className="max-h-56 overflow-y-auto rounded-md bg-background/60 p-2 text-xs leading-relaxed whitespace-pre-wrap text-foreground">
+                  {translatePreview.text}
+                </pre>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  GOOGLE_TRANSLATE_LANGUAGE_OPTIONS,
   PASTE_LANGUAGE_OPTIONS,
   translateTargetForLanguageCode,
   voiceMatchesSourceLanguage,
@@ -35,6 +36,16 @@ describe("kitchen voice language", () => {
   it("maps kitchen codes to translate targets", () => {
     expect(translateTargetForLanguageCode("zh")).toBe("zh-CN")
     expect(translateTargetForLanguageCode("ja")).toBe("ja")
+    expect(translateTargetForLanguageCode("de")).toBe("de")
+    expect(translateTargetForLanguageCode("ko")).toBe("ko")
     expect(PASTE_LANGUAGE_OPTIONS.some((l) => l.code === "en")).toBe(true)
+  })
+
+  it("lists Google translate languages including German", () => {
+    expect(GOOGLE_TRANSLATE_LANGUAGE_OPTIONS.some((l) => l.code === "de")).toBe(
+      true
+    )
+    expect(voiceTagsForSourceLanguage("de")).toEqual(["German"])
+    expect(voiceMatchesSourceLanguage("German", "de")).toBe(true)
   })
 })

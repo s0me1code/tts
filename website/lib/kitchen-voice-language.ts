@@ -15,6 +15,9 @@ const SOURCE_TO_VOICE_TAGS: Record<string, readonly string[]> = {
   hi: ["Hindi"],
   it: ["Italian"],
   pt: ["Brazilian Portuguese"],
+  de: ["German"],
+  nl: ["Dutch"],
+  ko: ["Korean"],
 }
 
 /** Paste-mode language choices (also used when a site has no languages list). */
@@ -29,6 +32,24 @@ export const PASTE_LANGUAGE_OPTIONS: SourceLanguage[] = [
   { code: "pt", label: "Portuguese" },
 ]
 
+/**
+ * Dual L2 languages when “Use Google Translate” is on.
+ * Codes must stay in sync with helper `TRANSLATE_TARGETS`.
+ */
+export const GOOGLE_TRANSLATE_LANGUAGE_OPTIONS: SourceLanguage[] = [
+  { code: "en", label: "English" },
+  { code: "zh", label: "Chinese" },
+  { code: "ja", label: "Japanese" },
+  { code: "es", label: "Spanish" },
+  { code: "fr", label: "French" },
+  { code: "hi", label: "Hindi" },
+  { code: "it", label: "Italian" },
+  { code: "pt", label: "Portuguese" },
+  { code: "de", label: "German" },
+  { code: "nl", label: "Dutch" },
+  { code: "ko", label: "Korean" },
+]
+
 /** Kitchen → Google Translate target codes. */
 export const TRANSLATE_TARGET_BY_CODE: Record<string, string> = {
   en: "en",
@@ -39,6 +60,9 @@ export const TRANSLATE_TARGET_BY_CODE: Record<string, string> = {
   hi: "hi",
   it: "it",
   pt: "pt",
+  de: "de",
+  nl: "nl",
+  ko: "ko",
 }
 
 export function voiceTagsForSourceLanguage(

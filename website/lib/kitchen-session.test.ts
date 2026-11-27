@@ -40,6 +40,7 @@ describe("kitchen-session", () => {
       secondarySourceMode: "source",
       primaryLanguageCode: null,
       secondaryLanguageCode: null,
+      useGoogleTranslate: true,
     })
   })
 
@@ -56,6 +57,7 @@ describe("kitchen-session", () => {
       secondarySourceMode: "source",
       primaryLanguageCode: "en",
       secondaryLanguageCode: "zh",
+      useGoogleTranslate: false,
     })
     expect(loadKitchenSession()).toEqual({
       selectedVoiceIds: ["voice-1"],
@@ -69,7 +71,20 @@ describe("kitchen-session", () => {
       secondarySourceMode: "source",
       primaryLanguageCode: "en",
       secondaryLanguageCode: "zh",
+      useGoogleTranslate: false,
     })
+  })
+
+  it("defaults missing useGoogleTranslate to true", () => {
+    localStorage.setItem(
+      "tts.kitchen-session.v1",
+      JSON.stringify({
+        selectedVoiceIds: ["v"],
+        dualLanguage: true,
+        secondaryLanguageCode: "de",
+      })
+    )
+    expect(loadKitchenSession().useGoogleTranslate).toBe(true)
   })
 
   it("migrates legacy selectedVoiceId to selectedVoiceIds", () => {

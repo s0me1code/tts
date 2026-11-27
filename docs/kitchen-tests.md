@@ -82,5 +82,6 @@ ProcessingRun:
 | 24 | Dual language reuses the same pick on both sides with two language dropdowns; L2 voice list in Voices pane; mix collapses to one primary voice. Dual From menu only lists multi-lang sources. | `kitchen-board.tsx`; e2e | Written |
 | 24b | Kitchen voice lists only show voices whose language tag matches the active language dropdown (en↔American/British English, zh↔Mandarin Chinese, …). | `kitchen-voice-language.ts`; `kitchen-board.tsx` | Written |
 | 25 | Dual Source process: fetch chapter once → synthesize L1 → translate to L2 → synthesize L2. Fetch/translate failure shows Continue anyway (skip chapter) or Stop. | `kitchen-board.tsx`; `helper/app/translate.py` | Written |
+| 25b | Dual “Use Google Translate” (default on) exposes Google target languages (including German); Preview/Process show an L2 translate preview. Off requires pasted L2 text. | `kitchen-board.tsx`; `kitchen-voice-language.ts`; e2e | Written |
 | 26 | Dual language and mix voices cannot run together (enabling dual keeps a single primary voice). | `kitchen-board.tsx`; session | Written |
 | 27 | “+ add new lang” in a Kitchen lang dropdown opens the source editor for that site; language fields have Label / Code / Filter descriptions. | `source-editor-aside.tsx`; `kitchen-board.tsx` | Written |
