@@ -4,7 +4,11 @@ import { TierListDetailView } from "@/components/tier-lists/tier-list-detail"
 import { canSeeCommunityData } from "@/db/accounts"
 import { getTierListForViewer } from "@/db/tier-lists"
 import { getTierListVoteStates } from "@/db/votes"
-import { listVoiceCards, seedKokoroCatalog } from "@/db/voices"
+import {
+  listVoiceCards,
+  seedKokoroCatalog,
+  seedQwenCatalog,
+} from "@/db/voices"
 import { getOptionalAccount } from "@/lib/auth"
 
 export default async function Page({
@@ -18,6 +22,7 @@ export default async function Page({
   if (!detail) notFound()
 
   await seedKokoroCatalog()
+  await seedQwenCatalog()
   const catalogVoices = detail.isOwner ? await listVoiceCards() : []
   const canVote = canSeeCommunityData(account?.communitySharing)
   const votes =

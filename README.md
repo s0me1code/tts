@@ -38,6 +38,17 @@ python scripts/seed-kokoro-samples.py
 python scripts/seed-kokoro-samples.py --force
 ```
 
+### Qwen3 German processed samples
+
+Install `qwen3-tts-0.6b` via the helper first. Seeding is **GPU-only** (aborts on CPU) and synthesizes **German** voices only this pass:
+
+```bash
+python scripts/seed-qwen-samples.py
+python scripts/seed-qwen-samples.py --force
+```
+
+Optional word timelines use a separate install: `qwen3-forcedaligner-0.6b` (Kitchen toggle per job).
+
 Website sample streaming also needs those `R2_*` keys in `website/.env.local` (or the root `.env`).
 
 Build/install Linux prod helper: `helper/packaging/build-linux.sh` then download from `/downloads/` on the site (or run `helper/packaging/install-linux.sh`).
