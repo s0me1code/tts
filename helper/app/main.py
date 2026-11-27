@@ -66,6 +66,7 @@ class JobBody(BaseModel):
     source_id: str | None = None
     saved_pick_id: str | None = None
     chapter: int | None = None
+    playlist_id: str | None = None
 
 
 class ContentSearchBody(BaseModel):
@@ -183,6 +184,7 @@ def jobs_create(body: JobBody) -> dict:
             source_id=body.source_id,
             saved_pick_id=body.saved_pick_id,
             chapter=body.chapter,
+            playlist_id=body.playlist_id,
         )
     except JobValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

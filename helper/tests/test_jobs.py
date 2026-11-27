@@ -17,6 +17,7 @@ from app.jobs import (
     stop_job,
 )
 from app.models_registry import KOKORO_MODEL_ID, install_model
+from app.playlists import create_playlist, list_playlist_items
 from app.processing_runs import voice_speed_sec_per_1k
 
 
@@ -109,6 +110,30 @@ class JobsTest(unittest.TestCase):
         ids = [j["id"] for j in list_jobs()]
         self.assertIn(job["id"], ids)
         self._wait_status(job["id"], "succeeded", "failed")
+
+    def test_succeeded_job_adds_to_playlist(self) -> None:
+        playlist = create_playlist(name="Kitchen saves")
+        job = enqueue_job(
+            text="Save me to a playlist.",
+            voice_id="voice-playlist",
+            engine_voice_id="af_heart",
+            model_id=KOKORO_MODEL_ID,
+            playlist_id=playlist["id"],
+        )
+        done = self._wait_status(job["id"], "succeeded", "failed")
+        self.assertEqual(done["status"], "succeeded", done.get("error"))
+        items = list_playlist_items(playlist["id"]) or []
+        self.assertEqual([item["run_id"] for item in items], [done["processing_run_id"]])
+
+    def test_enqueue_rejects_unknown_playlist(self) -> None:
+        with self.assertRaises(JobValidationError):
+            enqueue_job(
+                text="Bad playlist.",
+                voice_id="voice-playlist-bad",
+                engine_voice_id="af_heart",
+                model_id=KOKORO_MODEL_ID,
+                playlist_id="missing-playlist",
+            )
 
 
 class JobAudioEndpointTest(unittest.TestCase):

@@ -32,19 +32,22 @@ describe("kitchen-session", () => {
       selectedVoiceId: null,
       sourceMode: "paste",
       selectedPickId: null,
+      selectedPlaylistId: null,
     })
   })
 
-  it("round-trips voice, mode, and saved pick", () => {
+  it("round-trips voice, mode, saved pick, and playlist", () => {
     saveKitchenSession({
       selectedVoiceId: "voice-1",
       sourceMode: "source",
       selectedPickId: "pick-shadow",
+      selectedPlaylistId: "pl-morning",
     })
     expect(loadKitchenSession()).toEqual({
       selectedVoiceId: "voice-1",
       sourceMode: "source",
       selectedPickId: "pick-shadow",
+      selectedPlaylistId: "pl-morning",
     })
   })
 

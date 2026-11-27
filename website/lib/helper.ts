@@ -394,6 +394,7 @@ export type HelperJob = {
   sourceId: string | null
   savedPickId: string | null
   chapter: number | null
+  playlistId: string | null
   status: string
   createdAt: string
   startedAt: string | null
@@ -419,6 +420,7 @@ function parseJob(raw: unknown): HelperJob | null {
     sourceId: typeof r.source_id === "string" ? r.source_id : null,
     savedPickId: typeof r.saved_pick_id === "string" ? r.saved_pick_id : null,
     chapter: typeof r.chapter === "number" ? r.chapter : null,
+    playlistId: typeof r.playlist_id === "string" ? r.playlist_id : null,
     status: r.status,
     createdAt: typeof r.created_at === "string" ? r.created_at : "",
     startedAt: typeof r.started_at === "string" ? r.started_at : null,
@@ -463,6 +465,7 @@ export async function createHelperJob(input: {
   sourceId?: string | null
   savedPickId?: string | null
   chapter?: number | null
+  playlistId?: string | null
 }): Promise<{ ok: true; job: HelperJob } | { ok: false; error: string }> {
   try {
     const res = await fetch(`${HELPER_BASE_URL}/jobs`, {
@@ -476,6 +479,7 @@ export async function createHelperJob(input: {
         source_id: input.sourceId ?? null,
         saved_pick_id: input.savedPickId ?? null,
         chapter: input.chapter ?? null,
+        playlist_id: input.playlistId ?? null,
       }),
     })
     if (!res.ok) {

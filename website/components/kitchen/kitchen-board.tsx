@@ -1,14 +1,26 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { LinkSquare01Icon } from "@hugeicons/core-free-icons"
 
 import { SourceEditorAside } from "@/components/browse/source-editor-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { KitchenAddChooserAside } from "@/components/kitchen/kitchen-add-chooser-aside"
 import { SavedPickAside } from "@/components/kitchen/saved-pick-aside"
+import { NewPlaylistAside } from "@/components/processed/new-playlist-aside"
+import { useProcessedPlayer } from "@/components/processed/pinned-player"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import type { VoiceCard, VoiceInstallInfo } from "@/db/voice-types"
 import {
@@ -16,6 +28,7 @@ import {
   fetchHardware,
   fetchInstalledModels,
   fetchJobs,
+  fetchPlaylists,
   fetchProcessed,
   formatDeviceLabel,
   formatModelSize,
@@ -26,6 +39,7 @@ import {
   stopHelperJob,
   type HardwareSnapshot,
   type HelperJob,
+  type HelperPlaylist,
   type HelperProcessedItem,
 } from "@/lib/helper"
 import {
@@ -33,6 +47,7 @@ import {
   saveKitchenSession,
   type KitchenSourceMode,
 } from "@/lib/kitchen-session"
+import { processedItemTitle } from "@/lib/processed-title"
 import {
   bumpSavedPickChapter,
   listSavedPicksWithSites,
@@ -46,11 +61,61 @@ import {
 } from "@/lib/sources"
 import { cn } from "@/lib/utils"
 
+const NONE_PLAYLIST = "__none__"
+const NEW_PLAYLIST = "__new__"
+
 type AsideMode =
   | { kind: "chooser" }
   | { kind: "pick"; sourceId: string }
   | { kind: "new-source" }
+  | { kind: "new-playlist" }
   | null
+
+function SectionHeading({
+  children,
+  href,
+  onClick,
+  testId,
+}: {
+  children: React.ReactNode
+  href?: string
+  onClick?: () => void
+  testId: string
+}) {
+  const className =
+    "inline-flex items-center gap-1 font-heading text-sm font-medium text-foreground underline-offset-4 hover:underline"
+
+  const label = (
+    <>
+      <span>{children}</span>
+      <HugeiconsIcon
+        icon={LinkSquare01Icon}
+        strokeWidth={2}
+        className="size-3.5 text-muted-foreground"
+        aria-hidden
+      />
+    </>
+  )
+
+  if (href) {
+    return (
+      <Link href={href} className={className} data-testid={testId}>
+        {label}
+      </Link>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      className={cn(className, "text-left")}
+      data-testid={testId}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  )
+}
 
 export function KitchenBoard({
   voices,
@@ -61,6 +126,7 @@ export function KitchenBoard({
 }) {
   const { state } = useHelperStatus()
   const setAside = useSetInsetAside()
+  const { openItem, releaseAside, restoreAside } = useProcessedPlayer()
   const [installedModelIds, setInstalledModelIds] = React.useState<Set<string>>(
     () => new Set()
   )
@@ -72,10 +138,14 @@ export function KitchenBoard({
   const [text, setText] = React.useState("")
   const [userSources, setUserSources] = React.useState<ContentSource[]>([])
   const [savedPicks, setSavedPicks] = React.useState<SavedPick[]>([])
+  const [playlists, setPlaylists] = React.useState<HelperPlaylist[]>([])
   const [hydrated, setHydrated] = React.useState(false)
   const [selectedPickId, setSelectedPickId] = React.useState<string | null>(
     null
   )
+  const [selectedPlaylistId, setSelectedPlaylistId] = React.useState<
+    string | null
+  >(null)
   const [fromOpen, setFromOpen] = React.useState(false)
   const [fromFilter, setFromFilter] = React.useState("")
   const [chapterFrom, setChapterFrom] = React.useState(1)
@@ -104,6 +174,11 @@ export function KitchenBoard({
     : false
 
   const sources = React.useMemo(() => listSources(userSources), [userSources])
+  const sourceNameById = React.useMemo(() => {
+    const map = new Map<string, string>()
+    for (const source of sources) map.set(source.id, source.name)
+    return map
+  }, [sources])
   const picksWithSites = React.useMemo(
     () => listSavedPicksWithSites(savedPicks, sources),
     [savedPicks, sources]
@@ -147,6 +222,7 @@ export function KitchenBoard({
       picks.some((p) => p.id === session.selectedPickId)
     setSelectedPickId(pickOk ? session.selectedPickId : null)
 
+    setSelectedPlaylistId(session.selectedPlaylistId)
     setHydrated(true)
     // Resume once on mount; later changes persist via saveKitchenSession.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount hydrate
@@ -168,14 +244,30 @@ export function KitchenBoard({
     }
   }, [hydrated, savedPicks, selectedPickId])
 
+  // Drop a restored playlist if the helper no longer has it.
+  React.useEffect(() => {
+    if (!hydrated || !selectedPlaylistId) return
+    if (playlists.length === 0) return
+    if (!playlists.some((p) => p.id === selectedPlaylistId)) {
+      setSelectedPlaylistId(null)
+    }
+  }, [hydrated, playlists, selectedPlaylistId])
+
   React.useEffect(() => {
     if (!hydrated) return
     saveKitchenSession({
       selectedVoiceId,
       sourceMode,
       selectedPickId,
+      selectedPlaylistId,
     })
-  }, [hydrated, selectedVoiceId, sourceMode, selectedPickId])
+  }, [
+    hydrated,
+    selectedVoiceId,
+    sourceMode,
+    selectedPickId,
+    selectedPlaylistId,
+  ])
 
   React.useEffect(() => {
     if (!selectedPick) return
@@ -214,8 +306,11 @@ export function KitchenBoard({
   React.useEffect(() => {
     if (!asideMode) {
       setAside(null)
+      restoreAside()
       return
     }
+
+    releaseAside()
 
     if (asideMode.kind === "chooser") {
       setAside(
@@ -274,6 +369,23 @@ export function KitchenBoard({
       return () => setAside(null)
     }
 
+    if (asideMode.kind === "new-playlist") {
+      setAside(
+        <NewPlaylistAside
+          onClose={() => setAsideMode(null)}
+          onCreated={(playlist) => {
+            setPlaylists((prev) => [
+              playlist,
+              ...prev.filter((p) => p.id !== playlist.id),
+            ])
+            setSelectedPlaylistId(playlist.id)
+            setAsideMode(null)
+          }}
+        />
+      )
+      return () => setAside(null)
+    }
+
     return () => setAside(null)
   }, [
     asideMode,
@@ -282,6 +394,8 @@ export function KitchenBoard({
     persistPicks,
     persistSources,
     setAside,
+    releaseAside,
+    restoreAside,
   ])
 
   React.useEffect(() => {
@@ -298,20 +412,24 @@ export function KitchenBoard({
         setHardware(null)
         setJobs([])
         setProcessed([])
+        setPlaylists([])
         setModelsLoading(false)
         return
       }
-      const [installed, hw, jobList, processedList] = await Promise.all([
-        fetchInstalledModels(undefined, controller.signal),
-        fetchHardware(undefined, controller.signal),
-        fetchJobs(undefined, controller.signal),
-        fetchProcessed(undefined, controller.signal),
-      ])
+      const [installed, hw, jobList, processedList, playlistList] =
+        await Promise.all([
+          fetchInstalledModels(undefined, controller.signal),
+          fetchHardware(undefined, controller.signal),
+          fetchJobs(undefined, controller.signal),
+          fetchProcessed(undefined, controller.signal),
+          fetchPlaylists(undefined, controller.signal),
+        ])
       if (cancelled) return
       setInstalledModelIds(new Set((installed ?? []).map((m) => m.modelId)))
       setHardware(hw)
       setJobs(jobList ?? [])
       setProcessed(processedList ?? [])
+      setPlaylists(playlistList ?? [])
       setModelsLoading(false)
 
       // Bump Saved pick progress from succeeded tagged runs.
@@ -383,6 +501,7 @@ export function KitchenBoard({
       voiceId: selectedVoice!.id,
       engineVoiceId: selectedVoice!.engineVoiceId,
       modelId: selectedVoice!.modelId,
+      playlistId: selectedPlaylistId,
     })
     if (!result.ok) {
       setSubmitError(result.error)
@@ -487,6 +606,7 @@ export function KitchenBoard({
           sourceId: selectedPick.sourceId,
           savedPickId: selectedPick.id,
           chapter: n,
+          playlistId: selectedPlaylistId,
         })
         if (!result.ok) {
           setSubmitError(`Chapter ${n}: ${result.error}`)
@@ -527,6 +647,38 @@ export function KitchenBoard({
   const playingVoiceName =
     voices.find((v) => v.id === playingItem?.voiceId)?.name ?? null
 
+  function itemTitle(item: HelperProcessedItem): string {
+    return processedItemTitle(item, {
+      sourceName: item.sourceId
+        ? (sourceNameById.get(item.sourceId) ?? null)
+        : null,
+      voiceName: voices.find((v) => v.id === item.voiceId)?.name ?? null,
+    })
+  }
+
+  function openPlayerPreview() {
+    if (!playingItem) {
+      setSubmitError("Process something first to open the player.")
+      return
+    }
+    setSubmitError(null)
+    setAsideMode(null)
+    openItem(
+      playingItem,
+      itemTitle(playingItem),
+      processed.map((item) => ({ id: item.id, title: itemTitle(item) }))
+    )
+  }
+
+  const selectedPlaylist =
+    selectedPlaylistId != null
+      ? (playlists.find((p) => p.id === selectedPlaylistId) ?? null)
+      : null
+  const playlistSelectValue = selectedPlaylist
+    ? selectedPlaylist.id
+    : NONE_PLAYLIST
+  const playlistSelectLabel = selectedPlaylist?.name ?? "No playlist"
+
   return (
     <div
       className="-m-6 flex min-h-[calc(100svh-4rem)] flex-col gap-4 p-6 md:flex-row md:gap-0 md:divide-x md:divide-border"
@@ -536,9 +688,9 @@ export function KitchenBoard({
         className="flex min-h-0 flex-1 flex-col gap-3 md:pr-4"
         data-testid="kitchen-voices"
       >
-        <h2 className="font-heading text-sm font-medium text-foreground">
+        <SectionHeading href="/" testId="kitchen-voices-link">
           Voices
-        </h2>
+        </SectionHeading>
         <p className="text-xs text-muted-foreground">
           {modelsLoading
             ? "Checking installed models…"
@@ -610,9 +762,12 @@ export function KitchenBoard({
         data-testid="kitchen-source"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-heading text-sm font-medium text-foreground">
+          <SectionHeading
+            href="/processed/sources"
+            testId="kitchen-source-link"
+          >
             Source
-          </h2>
+          </SectionHeading>
           <p
             className="text-xs text-muted-foreground"
             data-testid="kitchen-device"
@@ -831,6 +986,48 @@ export function KitchenBoard({
           </div>
         )}
 
+        <div className="grid gap-1.5" data-testid="kitchen-playlist">
+          <Label htmlFor="kitchen-playlist" className="text-xs text-muted-foreground">
+            Save to playlist
+          </Label>
+          <Select
+            value={playlistSelectValue}
+            onValueChange={(next) => {
+              if (next == null) return
+              const id = String(next)
+              if (id === NEW_PLAYLIST) {
+                setAsideMode({ kind: "new-playlist" })
+                return
+              }
+              setSelectedPlaylistId(id === NONE_PLAYLIST ? null : id)
+            }}
+          >
+            <SelectTrigger
+              id="kitchen-playlist"
+              data-testid="kitchen-playlist-trigger"
+              disabled={state !== "connected"}
+              className="w-full"
+            >
+              <SelectValue placeholder="No playlist">
+                {playlistSelectLabel}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent
+              align="start"
+              alignItemWithTrigger={false}
+              className="min-w-48"
+            >
+              <SelectItem value={NONE_PLAYLIST}>No playlist</SelectItem>
+              {playlists.map((playlist) => (
+                <SelectItem key={playlist.id} value={playlist.id}>
+                  {playlist.name}
+                </SelectItem>
+              ))}
+              <SelectItem value={NEW_PLAYLIST}>New playlist…</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -880,9 +1077,12 @@ export function KitchenBoard({
           className="flex shrink-0 flex-col gap-2 border-b border-border pb-3"
           data-testid="kitchen-player"
         >
-          <h2 className="font-heading text-sm font-medium text-foreground">
+          <SectionHeading
+            testId="kitchen-player-link"
+            onClick={openPlayerPreview}
+          >
             Player
-          </h2>
+          </SectionHeading>
           {playingItem ? (
             <>
               <p className="text-sm font-medium text-foreground">
@@ -910,9 +1110,9 @@ export function KitchenBoard({
           className="flex min-h-0 flex-1 flex-col gap-2 border-b border-border pb-3"
           data-testid="kitchen-latest"
         >
-          <h2 className="font-heading text-sm font-medium text-foreground">
+          <SectionHeading href="/processed" testId="kitchen-latest-link">
             Latest
-          </h2>
+          </SectionHeading>
           <div className="min-h-24 flex-1 space-y-2 overflow-y-auto">
             {processed.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -950,9 +1150,9 @@ export function KitchenBoard({
           </div>
         </div>
 
-        <h2 className="font-heading text-sm font-medium text-foreground">
+        <SectionHeading href="/local/queue" testId="kitchen-queue-link">
           Queue
-        </h2>
+        </SectionHeading>
         <div className="min-h-32 flex-1 space-y-2 overflow-y-auto">
           {activeJobs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No active jobs.</p>

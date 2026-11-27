@@ -14,6 +14,24 @@ test.describe("Kitchen processing", () => {
     await expect(page.getByTestId("kitchen-player")).toBeVisible()
     await expect(page.getByTestId("kitchen-latest")).toBeVisible()
     await expect(page.getByTestId("kitchen-device")).toBeVisible()
+    await expect(page.getByTestId("kitchen-voices-link")).toHaveAttribute(
+      "href",
+      "/"
+    )
+    await expect(page.getByTestId("kitchen-source-link")).toHaveAttribute(
+      "href",
+      "/processed/sources"
+    )
+    await expect(page.getByTestId("kitchen-latest-link")).toHaveAttribute(
+      "href",
+      "/processed"
+    )
+    await expect(page.getByTestId("kitchen-queue-link")).toHaveAttribute(
+      "href",
+      "/local/queue"
+    )
+    await expect(page.getByTestId("kitchen-player-link")).toBeVisible()
+    await expect(page.getByTestId("kitchen-playlist")).toBeVisible()
   })
 
   test("Paste/Source toggle and From add-new chooser", async ({ page }) => {

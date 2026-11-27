@@ -9,6 +9,7 @@ export type KitchenSession = {
   selectedVoiceId: string | null
   sourceMode: KitchenSourceMode
   selectedPickId: string | null
+  selectedPlaylistId: string | null
 }
 
 const STORAGE_KEY = "tts.kitchen-session.v1"
@@ -17,6 +18,7 @@ const EMPTY: KitchenSession = {
   selectedVoiceId: null,
   sourceMode: "paste",
   selectedPickId: null,
+  selectedPlaylistId: null,
 }
 
 function isBrowser(): boolean {
@@ -41,6 +43,10 @@ export function loadKitchenSession(): KitchenSession {
       sourceMode: isSourceMode(r.sourceMode) ? r.sourceMode : "paste",
       selectedPickId:
         typeof r.selectedPickId === "string" ? r.selectedPickId : null,
+      selectedPlaylistId:
+        typeof r.selectedPlaylistId === "string"
+          ? r.selectedPlaylistId
+          : null,
     }
   } catch {
     return { ...EMPTY }
@@ -55,6 +61,7 @@ export function saveKitchenSession(session: KitchenSession): void {
       selectedVoiceId: session.selectedVoiceId,
       sourceMode: session.sourceMode,
       selectedPickId: session.selectedPickId,
+      selectedPlaylistId: session.selectedPlaylistId,
     })
   )
 }

@@ -15,6 +15,7 @@ from app.engines.kokoro import (
 )
 from app.hardware import resolve_selected, torch_device_for_backend
 from app.models_registry import ModelNotInstalledError
+from app.playlists import add_playlist_item, get_playlist
 from app.processing_runs import insert_processing_run
 
 _lock = threading.Lock()
@@ -59,6 +60,7 @@ def enqueue_job(
     source_id: str | None = None,
     saved_pick_id: str | None = None,
     chapter: int | None = None,
+    playlist_id: str | None = None,
 ) -> dict[str, Any]:
     if not text.strip():
         raise JobValidationError("text is required")
@@ -70,6 +72,8 @@ def enqueue_job(
         raise JobValidationError("model_id is required")
     if chapter is not None and int(chapter) < 1:
         raise JobValidationError("chapter must be >= 1")
+    if playlist_id is not None and get_playlist(playlist_id) is None:
+        raise JobValidationError("playlist not found")
 
     job_id = str(uuid.uuid4())
     job = {
@@ -81,6 +85,7 @@ def enqueue_job(
         "source_id": source_id,
         "saved_pick_id": saved_pick_id,
         "chapter": int(chapter) if chapter is not None else None,
+        "playlist_id": playlist_id,
         "status": "waiting",
         "created_at": _now(),
         "started_at": None,
@@ -366,6 +371,13 @@ def _record_run(
         chapter=int(job["chapter"]) if job.get("chapter") is not None else None,
     )
     job["processing_run_id"] = run["id"]
+    playlist_id = job.get("playlist_id")
+    if status == "succeeded" and playlist_id:
+        try:
+            add_playlist_item(str(playlist_id), run["id"])
+        except Exception:
+            # Job audio already succeeded; playlist attach is best-effort.
+            pass
 
 
 def reset_jobs_for_tests() -> None:
