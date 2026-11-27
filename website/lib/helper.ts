@@ -1096,6 +1096,54 @@ export async function stopHelperJob(
   }
 }
 
+export async function retryHelperJob(
+  jobId: string
+): Promise<{ ok: true; job: HelperJob } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${HELPER_BASE_URL}/jobs/${encodeURIComponent(jobId)}/retry`,
+      { method: "POST" }
+    )
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `retry failed (${res.status})`),
+      }
+    }
+    const job = parseJob(await res.json())
+    if (!job) return { ok: false, error: "invalid retry response" }
+    return { ok: true, job }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "retry failed",
+    }
+  }
+}
+
+export async function removeHelperJob(
+  jobId: string
+): Promise<{ ok: true; jobId: string } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${HELPER_BASE_URL}/jobs/${encodeURIComponent(jobId)}`,
+      { method: "DELETE" }
+    )
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `remove failed (${res.status})`),
+      }
+    }
+    return { ok: true, jobId }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "remove failed",
+    }
+  }
+}
+
 export type StorageSummary = {
   dataDir: string
   totalBytes: number

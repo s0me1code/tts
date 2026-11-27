@@ -273,6 +273,53 @@ def stop_job(job_id: str) -> dict[str, Any]:
         return dict(job)
 
 
+def remove_job(job_id: str) -> dict[str, Any]:
+    """Drop a job from the queue (cancel first if still active)."""
+    load_jobs_from_db()
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        snapshot = dict(job)
+        flag = _cancel_flags.get(job_id)
+        if flag:
+            flag.set()
+        _jobs.pop(job_id, None)
+        _cancel_flags.pop(job_id, None)
+        _delete_job_row(job_id)
+        snapshot["status"] = "removed"
+        snapshot["finished_at"] = snapshot.get("finished_at") or _now()
+        return snapshot
+
+
+def retry_job(job_id: str) -> dict[str, Any]:
+    """Re-queue a failed or cancelled job."""
+    load_jobs_from_db()
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        if job["status"] not in {"failed", "cancelled"}:
+            raise JobValidationError(
+                f"only failed or cancelled jobs can be retried (got {job['status']})"
+            )
+        job["status"] = "waiting"
+        job["error"] = None
+        job["started_at"] = None
+        job["finished_at"] = None
+        job["audio_path"] = None
+        job["timeline_path"] = None
+        job["duration_seconds"] = None
+        job["processing_run_id"] = None
+        job["progress"] = 0.0
+        job["compute_backend"] = None
+        job["device_name"] = None
+        _cancel_flags[job_id] = threading.Event()
+        _persist_job(job)
+        _ensure_worker()
+        return dict(job)
+
+
 def _ensure_worker() -> None:
     global _worker_started
     if _worker_started:
@@ -314,12 +361,14 @@ def _set_progress(job_id: str, progress: float) -> None:
 
 def _run_job(job_id: str) -> None:
     with _lock:
-        job = _jobs[job_id]
+        job = _jobs.get(job_id)
+        if job is None:
+            return
         text = job["text"]
         voice_id = job["voice_id"]
         engine_voice_id = job["engine_voice_id"]
         model_id = job["model_id"]
-        cancel = _cancel_flags[job_id]
+        cancel = _cancel_flags.setdefault(job_id, threading.Event())
         words = int(job["word_count"])
         job["progress"] = 0.0
 
@@ -333,9 +382,12 @@ def _run_job(job_id: str) -> None:
     torch_device = torch_device_for_backend(backend)
 
     with _lock:
-        _jobs[job_id]["compute_backend"] = backend
-        _jobs[job_id]["device_name"] = device_name
-        _persist_job(_jobs[job_id])
+        job = _jobs.get(job_id)
+        if job is None:
+            return
+        job["compute_backend"] = backend
+        job["device_name"] = device_name
+        _persist_job(job)
 
     def on_progress(value: float) -> None:
         _set_progress(job_id, value)
@@ -358,12 +410,13 @@ def _run_job(job_id: str) -> None:
             backend = "cpu"
             device_name = "CPU"
             with _lock:
-                _jobs[job_id]["compute_backend"] = backend
-                _jobs[job_id]["device_name"] = device_name
-                _jobs[job_id]["error"] = (
-                    f"GPU failed ({gpu_exc}); fell back to CPU"
-                )
-                _persist_job(_jobs[job_id])
+                job = _jobs.get(job_id)
+                if job is None:
+                    return
+                job["compute_backend"] = backend
+                job["device_name"] = device_name
+                job["error"] = f"GPU failed ({gpu_exc}); fell back to CPU"
+                _persist_job(job)
             if cancel.is_set():
                 _finish(
                     job_id,
@@ -487,7 +540,9 @@ def _finish(
     timeline_path: str | None = None,
 ) -> None:
     with _lock:
-        job = _jobs[job_id]
+        job = _jobs.get(job_id)
+        if job is None:
+            return
         job["status"] = status
         job["finished_at"] = _now()
         job["progress"] = 1.0 if status == "succeeded" else float(job.get("progress") or 0.0)

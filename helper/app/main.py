@@ -20,7 +20,9 @@ from app.jobs import (
     is_paused,
     list_jobs,
     pause_queue,
+    remove_job,
     resume_queue,
+    retry_job,
     stop_job,
 )
 from app.meta import helper_channel, helper_version
@@ -253,6 +255,24 @@ def jobs_audio(job_id: str) -> FileResponse:
 def jobs_stop(job_id: str) -> dict:
     try:
         return stop_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="job not found") from exc
+
+
+@app.post("/jobs/{job_id}/retry")
+def jobs_retry(job_id: str) -> dict:
+    try:
+        return retry_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="job not found") from exc
+    except JobValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/jobs/{job_id}")
+def jobs_remove(job_id: str) -> dict:
+    try:
+        return remove_job(job_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="job not found") from exc
 

@@ -9,7 +9,9 @@ import {
   fetchJobs,
   formatDeviceLabel,
   pauseHelperJobs,
+  removeHelperJob,
   resumeHelperJobs,
+  retryHelperJob,
   stopHelperJob,
   type HardwareSnapshot,
   type HelperJob,
@@ -19,11 +21,17 @@ import { cn } from "@/lib/utils"
 function JobRow({
   job,
   onStop,
+  onRetry,
+  onRemove,
 }: {
   job: HelperJob
   onStop?: (jobId: string) => void
+  onRetry?: (jobId: string) => void
+  onRemove?: (jobId: string) => void
 }) {
   const canStop = job.status === "waiting" || job.status === "running"
+  const canRetry = job.status === "failed" || job.status === "cancelled"
+  const canRemove = job.status !== "succeeded"
   return (
     <div
       data-testid={`queue-job-${job.id}`}
@@ -34,17 +42,41 @@ function JobRow({
           {job.status}
           {job.chapter != null ? ` · ch ${job.chapter}` : ""}
         </span>
-        {canStop && onStop ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            data-testid={`queue-stop-${job.id}`}
-            onClick={() => onStop(job.id)}
-          >
-            Stop
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-1">
+          {canStop && onStop ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid={`queue-stop-${job.id}`}
+              onClick={() => onStop(job.id)}
+            >
+              Stop
+            </Button>
+          ) : null}
+          {canRetry && onRetry ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid={`queue-retry-${job.id}`}
+              onClick={() => onRetry(job.id)}
+            >
+              Retry
+            </Button>
+          ) : null}
+          {canRemove && onRemove ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid={`queue-remove-${job.id}`}
+              onClick={() => onRemove(job.id)}
+            >
+              Remove
+            </Button>
+          ) : null}
+        </div>
       </div>
       <p className="mt-1 line-clamp-2 text-muted-foreground">{job.text}</p>
       {job.wordCount > 0 ? (
@@ -134,6 +166,22 @@ export function QueueBoard() {
     }
   }
 
+  async function onRetry(jobId: string) {
+    const result = await retryHelperJob(jobId)
+    if (result.ok) {
+      setJobs((prev) =>
+        prev.map((j) => (j.id === result.job.id ? result.job : j))
+      )
+    }
+  }
+
+  async function onRemove(jobId: string) {
+    const result = await removeHelperJob(jobId)
+    if (result.ok) {
+      setJobs((prev) => prev.filter((j) => j.id !== result.jobId))
+    }
+  }
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden"
@@ -192,7 +240,11 @@ export function QueueBoard() {
               Now
             </h2>
             {running ? (
-              <JobRow job={running} onStop={(id) => void onStop(id)} />
+              <JobRow
+                job={running}
+                onStop={(id) => void onStop(id)}
+                onRemove={(id) => void onRemove(id)}
+              />
             ) : (
               <p className="text-sm text-muted-foreground">
                 {paused ? "Queue is paused." : "Nothing running."}
@@ -213,6 +265,7 @@ export function QueueBoard() {
                     key={job.id}
                     job={job}
                     onStop={(id) => void onStop(id)}
+                    onRemove={(id) => void onRemove(id)}
                   />
                 ))}
               </div>
@@ -230,7 +283,12 @@ export function QueueBoard() {
             ) : (
               <div className={cn("space-y-2")}>
                 {recent.map((job) => (
-                  <JobRow key={job.id} job={job} />
+                  <JobRow
+                    key={job.id}
+                    job={job}
+                    onRetry={(id) => void onRetry(id)}
+                    onRemove={(id) => void onRemove(id)}
+                  />
                 ))}
               </div>
             )}

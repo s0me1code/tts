@@ -218,7 +218,13 @@ def synthesize(
     if not model_file.is_file() or not config_file.is_file():
         raise ModelNotInstalledError(KOKORO_MODEL_ID)
 
+    import torch
     from kokoro import KModel, KPipeline
+
+    # MIOpen's LSTM kernel fails on gfx1102 (miopenStatusUnknownError);
+    # PyTorch's own GPU kernels work. Same workaround as 2026/tts.
+    if device != "cpu":
+        torch.backends.cudnn.enabled = False
 
     # KPipeline only applies `device` when it constructs the model itself;
     # a passed-in KModel stays on CPU unless we move it.

@@ -44,6 +44,8 @@ AMD also needs working `/dev/kfd` (ROCm). If GPU access fails, add yourself to `
 sudo usermod -aG render,video "$USER"
 ```
 
+On RDNA3 (e.g. RX 7600 / gfx1102), MIOpen's LSTM path hits `miopenStatusUnknownError`. The helper disables `torch.backends.cudnn` for GPU Kokoro runs so PyTorch native kernels are used instead (same approach as `2026/tts`).
+
 ### Tests
 
 ```bash

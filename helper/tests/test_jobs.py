@@ -16,8 +16,10 @@ from app.jobs import (
     list_jobs,
     pause_queue,
     put_job_for_tests,
+    remove_job,
     reset_jobs_for_tests,
     resume_queue,
+    retry_job,
     stop_job,
 )
 from app.local_db import db
@@ -139,6 +141,77 @@ class JobsTest(unittest.TestCase):
                 model_id=KOKORO_MODEL_ID,
                 playlist_id="missing-playlist",
             )
+
+
+class JobRetryRemoveTest(unittest.TestCase):
+    """Retry / remove without requiring Kokoro weights."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._previous = os.environ.get("TTS_HELPER_DATA_DIR")
+        os.environ["TTS_HELPER_DATA_DIR"] = self._tmp.name
+        self.addCleanup(self._restore_data_dir)
+        reset_jobs_for_tests()
+
+    def _restore_data_dir(self) -> None:
+        if self._previous is None:
+            os.environ.pop("TTS_HELPER_DATA_DIR", None)
+        else:
+            os.environ["TTS_HELPER_DATA_DIR"] = self._previous
+
+    def test_remove_waiting_job_deletes_it(self) -> None:
+        pause_queue()
+        job = enqueue_job(
+            text="Remove me.",
+            voice_id="voice-remove",
+            engine_voice_id="af_heart",
+            model_id=KOKORO_MODEL_ID,
+        )
+        removed = remove_job(job["id"])
+        self.assertEqual(removed["status"], "removed")
+        self.assertIsNone(get_job(job["id"]))
+        self.assertNotIn(job["id"], [j["id"] for j in list_jobs()])
+
+    def test_retry_failed_job_requeues(self) -> None:
+        put_job_for_tests(
+            {
+                "id": "job-retry-1",
+                "text": "Try again.",
+                "voice_id": "voice-retry",
+                "engine_voice_id": "af_heart",
+                "model_id": KOKORO_MODEL_ID,
+                "status": "failed",
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "started_at": "2026-01-01T00:00:01+00:00",
+                "finished_at": "2026-01-01T00:00:02+00:00",
+                "audio_path": None,
+                "error": "boom",
+                "compute_backend": "cpu",
+                "device_name": "CPU",
+                "word_count": 2,
+                "duration_seconds": 1.0,
+                "processing_run_id": "run-old",
+            }
+        )
+        pause_queue()
+        retried = retry_job("job-retry-1")
+        self.assertEqual(retried["status"], "waiting")
+        self.assertIsNone(retried["error"])
+        self.assertIsNone(retried["finished_at"])
+        self.assertIsNone(retried["processing_run_id"])
+
+    def test_retry_rejects_waiting_job(self) -> None:
+        pause_queue()
+        job = enqueue_job(
+            text="Still waiting.",
+            voice_id="voice-retry-wait",
+            engine_voice_id="af_heart",
+            model_id=KOKORO_MODEL_ID,
+        )
+        with self.assertRaises(JobValidationError):
+            retry_job(job["id"])
+
 
 class JobPausePersistTest(unittest.TestCase):
     """Pause / persist without requiring Kokoro weights."""

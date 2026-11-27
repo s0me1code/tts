@@ -63,6 +63,8 @@ ProcessingRun:
 | 7 | A running Kitchen job synthesizes real audio via the helper and writes under `audio/`. | `helper/tests/test_jobs.py` | Written |
 | 8 | Queue shows job state: waiting, running, done, or failed. | kitchen UI + jobs API | Written |
 | 9 | User can stop a running Kitchen job. | `helper/tests/test_jobs.py`; kitchen Stop button | Written |
+| 9b | Queue jobs expose Retry (failed/cancelled) and Remove. | `kitchen-board.tsx`; helper `/jobs/{id}/retry` + `DELETE` | Written |
+| 9c | Processing a chapter already in the queue prompts: Process as new, or Delete old and redo. | `kitchen-board.tsx` | Written |
 | 10 | Helper hardware endpoint reports `compute_backend` (`cpu`, `cuda`, `rocm`, or `mps`), `device_name`, and the selected backend. | `helper/tests/test_hardware.py` | Written |
 | 11 | Kitchen UI shows the active device before/during processing (for example “GPU · NVIDIA …” or “CPU”). | `kitchen-board.tsx`; e2e device label | Written |
 | 12 | On a machine with no usable GPU, helper selects CPU and Kitchen shows CPU. | `helper/tests/test_hardware.py` | Written |
