@@ -1,5 +1,8 @@
 "use client"
 
+import { HugeiconsIcon } from "@hugeicons/react"
+import { PauseIcon, PlayIcon } from "@hugeicons/core-free-icons"
+
 import {
   deleteCollectionAction,
   removeVoiceFromCollectionAction,
@@ -14,6 +17,18 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { CollectionDetail } from "@/db/collections"
+import type { VoiceCard, VoiceSampleKind } from "@/db/voice-types"
+import { useHelperStatus } from "@/hooks/use-helper-status"
+import {
+  samplePlayerKey,
+  useVoiceSamplePlayer,
+} from "@/hooks/use-voice-sample-player"
+
+function sampleKindFor(voice: VoiceCard): VoiceSampleKind | null {
+  if (voice.hasProcessedSample) return "processed"
+  if (voice.hasOriginalSample) return "original"
+  return null
+}
 
 export function CollectionDetailView({
   collection,
@@ -23,6 +38,8 @@ export function CollectionDetailView({
   isOwner: boolean
 }) {
   useSetBreadcrumbPage(collection.name)
+  const { state: helperState } = useHelperStatus()
+  const samplePlayer = useVoiceSamplePlayer(helperState === "connected")
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
@@ -85,36 +102,77 @@ export function CollectionDetailView({
         </p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {collection.voices.map((voice) => (
-            <li
-              key={voice.id}
-              className="flex flex-col gap-2 rounded-xl border border-border p-4"
-              data-testid={`collection-voice-${voice.engineVoiceId}`}
-            >
-              <div>
-                <p className="font-heading text-base font-medium">
-                  {voice.name}
-                </p>
-                <p className="text-sm text-muted-foreground">{voice.modelName}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {voice.tags.join(" · ")}
-                </p>
-              </div>
-              {isOwner ? (
-                <form action={removeVoiceFromCollectionAction}>
-                  <input
-                    type="hidden"
-                    name="collectionId"
-                    value={collection.id}
-                  />
-                  <input type="hidden" name="voiceId" value={voice.id} />
-                  <Button type="submit" variant="outline" size="sm">
-                    Remove
-                  </Button>
-                </form>
-              ) : null}
-            </li>
-          ))}
+          {collection.voices.map((voice) => {
+            const kind = sampleKindFor(voice)
+            const sampleKey = kind ? samplePlayerKey(voice.id, kind) : null
+            const samplePlaying =
+              sampleKey != null &&
+              samplePlayer.playing &&
+              samplePlayer.activeKey === sampleKey
+
+            return (
+              <li
+                key={voice.id}
+                className="flex flex-col gap-2 rounded-xl border border-border p-4"
+                data-testid={`collection-voice-${voice.engineVoiceId}`}
+              >
+                <div className="flex items-start gap-2">
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 rounded-lg text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    disabled={!kind}
+                    onClick={() => {
+                      if (!kind) return
+                      if (samplePlaying) return
+                      void samplePlayer.play(voice.id, kind)
+                    }}
+                  >
+                    <p className="font-heading text-base font-medium">
+                      {voice.name}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {voice.modelName}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {voice.tags.join(" · ")}
+                    </p>
+                  </button>
+                  {kind ? (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      aria-label={
+                        samplePlaying
+                          ? `Pause ${voice.name} sample`
+                          : `Play ${voice.name} sample`
+                      }
+                      data-testid={`collection-voice-play-${voice.engineVoiceId}`}
+                      onClick={() => void samplePlayer.toggle(voice.id, kind)}
+                    >
+                      <HugeiconsIcon
+                        icon={samplePlaying ? PauseIcon : PlayIcon}
+                        strokeWidth={2}
+                      />
+                    </Button>
+                  ) : null}
+                </div>
+                {isOwner ? (
+                  <form action={removeVoiceFromCollectionAction}>
+                    <input
+                      type="hidden"
+                      name="collectionId"
+                      value={collection.id}
+                    />
+                    <input type="hidden" name="voiceId" value={voice.id} />
+                    <Button type="submit" variant="outline" size="sm">
+                      Remove
+                    </Button>
+                  </form>
+                ) : null}
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>
