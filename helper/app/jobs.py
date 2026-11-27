@@ -149,6 +149,7 @@ def _row_to_job(row: Any) -> dict[str, Any]:
         "duration_seconds": row["duration_seconds"],
         "processing_run_id": row["processing_run_id"],
         "timeline_path": row["timeline_path"],
+        "progress": 0.0,
     }
 
 
@@ -245,6 +246,7 @@ def enqueue_job(
         "duration_seconds": None,
         "processing_run_id": None,
         "timeline_path": None,
+        "progress": 0.0,
     }
     with _lock:
         _jobs[job_id] = job
@@ -302,6 +304,14 @@ def _next_waiting() -> str | None:
     return None
 
 
+def _set_progress(job_id: str, progress: float) -> None:
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None or job.get("status") != "running":
+            return
+        job["progress"] = max(0.0, min(1.0, float(progress)))
+
+
 def _run_job(job_id: str) -> None:
     with _lock:
         job = _jobs[job_id]
@@ -311,6 +321,7 @@ def _run_job(job_id: str) -> None:
         model_id = job["model_id"]
         cancel = _cancel_flags[job_id]
         words = int(job["word_count"])
+        job["progress"] = 0.0
 
     if cancel.is_set():
         _finish(job_id, status="cancelled", error=None, audio=None, duration=None)
@@ -326,6 +337,9 @@ def _run_job(job_id: str) -> None:
         _jobs[job_id]["device_name"] = device_name
         _persist_job(_jobs[job_id])
 
+    def on_progress(value: float) -> None:
+        _set_progress(job_id, value)
+
     started = time.perf_counter()
     try:
         try:
@@ -335,6 +349,7 @@ def _run_job(job_id: str) -> None:
                 device=torch_device,
                 outfile_name=f"job-{job_id}.wav",
                 should_cancel=cancel.is_set,
+                on_progress=on_progress,
             )
         except Exception as gpu_exc:
             # Device init / GPU failure → fall back to CPU once.
@@ -366,6 +381,7 @@ def _run_job(job_id: str) -> None:
                 device="cpu",
                 outfile_name=f"job-{job_id}.wav",
                 should_cancel=cancel.is_set,
+                on_progress=on_progress,
             )
 
         duration = time.perf_counter() - started
@@ -474,6 +490,7 @@ def _finish(
         job = _jobs[job_id]
         job["status"] = status
         job["finished_at"] = _now()
+        job["progress"] = 1.0 if status == "succeeded" else float(job.get("progress") or 0.0)
         if error and not job.get("error"):
             job["error"] = error
         elif error:

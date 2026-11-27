@@ -1305,50 +1305,73 @@ export function KitchenBoard({
           {activeJobs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No active jobs.</p>
           ) : (
-            activeJobs.map((job) => (
-              <div
-                key={job.id}
-                data-testid={`kitchen-job-${job.id}`}
-                className="rounded-lg border border-border p-3 text-sm"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium capitalize">
-                    {job.status}
-                    {job.chapter != null ? ` · ch ${job.chapter}` : ""}
-                  </span>
-                  {job.status === "waiting" || job.status === "running" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      data-testid={`kitchen-stop-${job.id}`}
-                      onClick={() =>
-                        void stopHelperJob(job.id).then((r) => {
-                          if (r.ok) {
-                            setJobs((prev) =>
-                              prev.map((j) => (j.id === r.job.id ? r.job : j))
-                            )
-                          }
-                        })
-                      }
-                    >
-                      Stop
-                    </Button>
+            activeJobs.map((job) => {
+              const fill =
+                job.status === "running"
+                  ? Math.round(Math.max(0, Math.min(1, job.progress)) * 100)
+                  : 0
+              return (
+                <div
+                  key={job.id}
+                  data-testid={`kitchen-job-${job.id}`}
+                  className="relative overflow-hidden rounded-lg border border-border text-sm"
+                >
+                  {job.status === "running" ? (
+                    <div
+                      aria-hidden
+                      className="pointer-events-none absolute inset-y-0 left-0 bg-primary/20 transition-[width] duration-500 ease-out"
+                      style={{ width: `${fill}%` }}
+                      data-testid={`kitchen-job-progress-${job.id}`}
+                    />
                   ) : null}
+                  <div className="relative p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium capitalize">
+                        {job.status}
+                        {job.chapter != null ? ` · ch ${job.chapter}` : ""}
+                        {job.status === "running" && fill > 0
+                          ? ` · ${fill}%`
+                          : ""}
+                      </span>
+                      {job.status === "waiting" || job.status === "running" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid={`kitchen-stop-${job.id}`}
+                          onClick={() =>
+                            void stopHelperJob(job.id).then((r) => {
+                              if (r.ok) {
+                                setJobs((prev) =>
+                                  prev.map((j) =>
+                                    j.id === r.job.id ? r.job : j
+                                  )
+                                )
+                              }
+                            })
+                          }
+                        >
+                          Stop
+                        </Button>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-muted-foreground">
+                      {job.text}
+                    </p>
+                    {job.deviceName ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {job.computeBackend} · {job.deviceName}
+                      </p>
+                    ) : null}
+                    {job.error ? (
+                      <p className="mt-1 text-xs text-destructive">
+                        {job.error}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
-                <p className="mt-1 line-clamp-2 text-muted-foreground">
-                  {job.text}
-                </p>
-                {job.deviceName ? (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {job.computeBackend} · {job.deviceName}
-                  </p>
-                ) : null}
-                {job.error ? (
-                  <p className="mt-1 text-xs text-destructive">{job.error}</p>
-                ) : null}
-              </div>
-            ))
+              )
+            })
           )}
         </div>
       </section>

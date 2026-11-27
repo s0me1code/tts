@@ -97,16 +97,27 @@ def _text_index_from_result(result: Any) -> int | None:
     return int(idx) if idx is not None else None
 
 
+def _report_progress(
+    on_progress: Callable[[float], None] | None,
+    progress: float,
+) -> None:
+    if on_progress is None:
+        return
+    on_progress(max(0.0, min(1.0, float(progress))))
+
+
 def _render_words(
     text: str,
     voice_ref: str,
     pipeline: Any,
     should_cancel: Callable[[], bool] | None,
+    on_progress: Callable[[float], None] | None = None,
 ) -> tuple[list[np.ndarray], list[RawMark]]:
     chunks: list[np.ndarray] = []
     marks: list[RawMark] = []
     offset = 0
     cursor = 0
+    total = max(len(text), 1)
     for result in pipeline(text, voice=voice_ref, split_pattern=r"\n+"):
         if should_cancel and should_cancel():
             raise SynthesisCancelled()
@@ -134,6 +145,7 @@ def _render_words(
             )
         chunks.append(audio)
         offset += len(audio)
+        _report_progress(on_progress, cursor / total)
     return chunks, marks
 
 
@@ -142,6 +154,7 @@ def _render_sentences(
     voice_ref: str,
     pipeline: Any,
     should_cancel: Callable[[], bool] | None,
+    on_progress: Callable[[float], None] | None = None,
 ) -> tuple[list[np.ndarray], list[RawMark]]:
     spans = split_sentences(text)
     if not spans:
@@ -151,6 +164,7 @@ def _render_sentences(
     offset = 0
     last_index: int | None = None
     sentences = [text[start:end] for start, end in spans]
+    total = len(spans)
     for result in pipeline(sentences, voice=voice_ref, split_pattern=None):
         if should_cancel and should_cancel():
             raise SynthesisCancelled()
@@ -173,6 +187,7 @@ def _render_sentences(
         last_index = text_index
         chunks.append(audio)
         offset += len(audio)
+        _report_progress(on_progress, (text_index + 1) / total)
     return chunks, marks
 
 
@@ -183,6 +198,7 @@ def synthesize(
     outfile_name: str | None = None,
     device: str = "cpu",
     should_cancel: Callable[[], bool] | None = None,
+    on_progress: Callable[[float], None] | None = None,
 ) -> SynthesisResult:
     if not is_installed(KOKORO_MODEL_ID):
         raise ModelNotInstalledError(KOKORO_MODEL_ID)
@@ -218,13 +234,19 @@ def synthesize(
 
     voice_ref = str(voice_path)
     granularity = _timing_for_voice(engine_voice_id)
+    _report_progress(on_progress, 0.0)
     if granularity == "word":
-        chunks, raw_marks = _render_words(text, voice_ref, pipeline, should_cancel)
+        chunks, raw_marks = _render_words(
+            text, voice_ref, pipeline, should_cancel, on_progress
+        )
     else:
-        chunks, raw_marks = _render_sentences(text, voice_ref, pipeline, should_cancel)
+        chunks, raw_marks = _render_sentences(
+            text, voice_ref, pipeline, should_cancel, on_progress
+        )
 
     if not chunks:
         raise RuntimeError("Kokoro produced no audio")
+    _report_progress(on_progress, 1.0)
 
     audio_out = np.concatenate(chunks) if len(chunks) > 1 else chunks[0]
     duration = len(audio_out) / SAMPLE_RATE
