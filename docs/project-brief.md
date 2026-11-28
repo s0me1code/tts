@@ -305,7 +305,7 @@ This was confirmed as possible and is a well-established pattern.
 - Voice preview comparisons
 - Text cleanup rules
 - Pronunciation dictionary
-- Export options (MP3 and audiobook files)
+- Export options (MP3 and audiobook files). **Exception:** playlist → YouTube caption video (helper ffmpeg render + upload) is in scope.
 - Notifications
 - Multiple character voices per book (casting different speakers inside one chapter). Kitchen **mix voices** (round-robin chapters across queues) and **dual-language sources** are in scope; they are not character casting.
 - Auto-fetching new chapters
