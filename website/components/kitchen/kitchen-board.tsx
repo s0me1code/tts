@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { flushSync } from "react-dom"
 import Link from "next/link"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -257,9 +258,58 @@ function upsertPendingJobs(
 function setPendingPhase(
   prev: HelperJob[],
   id: string,
-  phase: string
+  phase: string,
+  progress?: number
 ): HelperJob[] {
-  return prev.map((j) => (j.id === id ? { ...j, phase } : j))
+  return prev.map((j) =>
+    j.id === id
+      ? {
+          ...j,
+          phase,
+          progress:
+            progress !== undefined
+              ? Math.max(0, Math.min(1, progress))
+              : j.progress,
+        }
+      : j
+  )
+}
+
+/** Same blank-line split as the helper translator. */
+function splitParagraphs(text: string): string[] {
+  const parts = text
+    .replaceAll("\r\n", "\n")
+    .split(/\n\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  return parts.length > 0 ? parts : text.trim() ? [text.trim()] : []
+}
+
+/**
+ * Translate paragraph-by-paragraph so the L2 queue can show 0–1 progress
+ * (same fill UX as synthesizing). One helper call would finish with no ticks.
+ */
+async function translateWithProgress(
+  text: string,
+  languageCode: string,
+  onProgress: (progress: number) => void
+): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const paragraphs = splitParagraphs(text)
+  if (paragraphs.length === 0) {
+    return { ok: false, error: "nothing to translate" }
+  }
+  onProgress(0)
+  const out: string[] = []
+  for (let index = 0; index < paragraphs.length; index++) {
+    const result = await helperTranslate({
+      text: paragraphs[index]!,
+      languageCode,
+    })
+    if (!result.ok) return result
+    out.push(result.text)
+    onProgress((index + 1) / paragraphs.length)
+  }
+  return { ok: true, text: out.join("\n\n") }
 }
 
 function SectionHeading({
@@ -1299,10 +1349,31 @@ export function KitchenBoard({
             setSubmitError(l1Err)
             return
           }
-          const translated = await helperTranslate({
-            text: l1Text,
-            languageCode: secondaryLanguageCode,
+          flushSync(() => {
+            setJobs((prev) => {
+              const next = setPendingPhase(prev, l2PendingId, "translating", 0)
+              jobsRef.current = next
+              return next
+            })
           })
+          const translated = await translateWithProgress(
+            l1Text,
+            secondaryLanguageCode,
+            (progress) => {
+              flushSync(() => {
+                setJobs((prev) => {
+                  const next = setPendingPhase(
+                    prev,
+                    l2PendingId,
+                    "translating",
+                    progress
+                  )
+                  jobsRef.current = next
+                  return next
+                })
+              })
+            }
+          )
           if (!translated.ok) {
             clearPastePendings()
             setSubmitError(`L2 translate failed: ${translated.error}`)
@@ -1574,15 +1645,31 @@ export function KitchenBoard({
           return
         }
 
-        setJobs((prev) => {
-          const next = setPendingPhase(prev, l2PendingId, "translating")
-          jobsRef.current = next
-          return next
+        flushSync(() => {
+          setJobs((prev) => {
+            const next = setPendingPhase(prev, l2PendingId, "translating", 0)
+            jobsRef.current = next
+            return next
+          })
         })
-        const translated = await helperTranslate({
-          text: primaryChapter.text,
-          languageCode: secondaryLanguageCode,
-        })
+        const translated = await translateWithProgress(
+          primaryChapter.text,
+          secondaryLanguageCode,
+          (progress) => {
+            flushSync(() => {
+              setJobs((prev) => {
+                const next = setPendingPhase(
+                  prev,
+                  l2PendingId,
+                  "translating",
+                  progress
+                )
+                jobsRef.current = next
+                return next
+              })
+            })
+          }
+        )
         if (!translated.ok) {
           clearChapterPendings()
           setSubmitError(
@@ -2895,7 +2982,9 @@ export function KitchenBoard({
               .
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Process it as a new job, or delete the old one and redo.
+              {chapterDupPrompt.mode === "dual"
+                ? "Process as new, or delete the old L1+L2 pair and redo."
+                : "Process it as a new job, or delete the old one and redo."}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button
@@ -3062,12 +3151,14 @@ export function KitchenBoard({
                     Queue · {voiceName}
                   </p>
                   {group.jobs.map((job) => {
-                    const label = job.phase ?? job.status
+                    const label = (job.phase ?? job.status).replaceAll(
+                      "_",
+                      " "
+                    )
                     const showPhaseProgress =
                       job.status === "running" ||
-                      ((job.phase === "translating" ||
-                        job.phase === "synthesizing") &&
-                        job.progress > 0)
+                      job.phase === "translating" ||
+                      job.phase === "synthesizing"
                     const fill = showPhaseProgress
                       ? Math.round(
                           Math.max(0, Math.min(1, job.progress)) * 100
@@ -3095,7 +3186,7 @@ export function KitchenBoard({
                               {job.chapter != null
                                 ? ` · ch ${job.chapter}`
                                 : ""}
-                              {showPhaseProgress && fill > 0
+                              {showPhaseProgress
                                 ? ` · ${fill}%`
                                 : ""}
                             </span>
