@@ -103,6 +103,7 @@ def _job_row(job: dict[str, Any]) -> tuple[Any, ...]:
         job.get("secondary_model_id"),
         job.get("secondary_text"),
         job.get("translate_to"),
+        job.get("phase"),
     )
 
 
@@ -118,8 +119,8 @@ def _persist_job(job: dict[str, Any]) -> None:
                 word_count, duration_seconds, processing_run_id, timeline_path,
                 word_timestamps, bilingual, secondary_voice_id,
                 secondary_engine_voice_id, secondary_model_id, secondary_text,
-                translate_to
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                translate_to, phase
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 text=excluded.text,
                 voice_id=excluded.voice_id,
@@ -147,7 +148,8 @@ def _persist_job(job: dict[str, Any]) -> None:
                 secondary_engine_voice_id=excluded.secondary_engine_voice_id,
                 secondary_model_id=excluded.secondary_model_id,
                 secondary_text=excluded.secondary_text,
-                translate_to=excluded.translate_to
+                translate_to=excluded.translate_to,
+                phase=excluded.phase
             """,
             _job_row(job),
         )
@@ -202,6 +204,7 @@ def _row_to_job(row: Any) -> dict[str, Any]:
         "translate_to": row["translate_to"]
         if "translate_to" in row.keys()
         else None,
+        "phase": row["phase"] if "phase" in row.keys() else None,
         "progress": 0.0,
     }
 
@@ -225,6 +228,8 @@ def load_jobs_from_db() -> None:
             if job["status"] == "running":
                 job["status"] = "waiting"
                 job["started_at"] = None
+                job["phase"] = "queued"
+                job["progress"] = 0.0
                 _persist_job(job)
             job_id = str(job["id"])
             _jobs[job_id] = job
@@ -386,6 +391,7 @@ def enqueue_job(
         "secondary_text": secondary_text if is_bilingual else None,
         "translate_to": translate_to if is_bilingual else None,
         "translation": None,
+        "phase": "queued",
         "progress": 0.0,
     }
     with _lock:
@@ -451,6 +457,7 @@ def retry_job(job_id: str) -> dict[str, Any]:
         job["timeline_path"] = None
         job["duration_seconds"] = None
         job["processing_run_id"] = None
+        job["phase"] = "queued"
         job["progress"] = 0.0
         job["compute_backend"] = None
         job["device_name"] = None
@@ -497,6 +504,17 @@ def _set_progress(job_id: str, progress: float) -> None:
         if job is None or job.get("status") != "running":
             return
         job["progress"] = max(0.0, min(1.0, float(progress)))
+
+
+def _set_phase(job_id: str, phase: str) -> None:
+    """Set job phase and reset progress to 0 for the new phase."""
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            return
+        job["phase"] = phase
+        job["progress"] = 0.0
+        _persist_job(job)
 
 
 def _paragraph_synth(
@@ -553,12 +571,18 @@ def _run_bilingual_job(
         secondary_parts = align_secondary_parts(primary_parts, secondary_text)
     else:
         spoken = [primary_parts[i] for i in range(len(primary_parts)) if primary_parts[i].strip()]
-        translated = translate_paragraphs(spoken, str(translate_to))
+        _set_phase(job_id, "translating")
+        translated = translate_paragraphs(
+            spoken,
+            str(translate_to),
+            on_progress=on_progress,
+        )
         secondary_parts = [""] * len(primary_parts)
         spoken_indexes = [i for i, part in enumerate(primary_parts) if part.strip()]
         for index, part_text in zip(spoken_indexes, translated, strict=True):
             secondary_parts[index] = part_text
 
+    _set_phase(job_id, "synthesizing")
     primary_synth = _paragraph_synth(
         model_id=model_id,
         engine_voice_id=engine_voice_id,
@@ -610,6 +634,9 @@ def _run_job(job_id: str) -> None:
         cancel = _cancel_flags.setdefault(job_id, threading.Event())
         words = int(job["word_count"])
         job["progress"] = 0.0
+        if not bilingual:
+            job["phase"] = "synthesizing"
+            _persist_job(job)
 
     if cancel.is_set():
         _finish(job_id, status="cancelled", error=None, audio=None, duration=None)
@@ -997,6 +1024,8 @@ def put_job_for_tests(job: dict[str, Any]) -> dict[str, Any]:
         stored.setdefault("secondary_text", None)
         stored.setdefault("translate_to", None)
         stored.setdefault("translation", None)
+        stored.setdefault("phase", None)
+        stored.setdefault("progress", 0.0)
         _jobs[job_id] = stored
         _cancel_flags.setdefault(job_id, threading.Event())
         _persist_job(stored)

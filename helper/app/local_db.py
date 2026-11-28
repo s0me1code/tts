@@ -146,6 +146,7 @@ def init_db() -> None:
             ("secondary_model_id", "ALTER TABLE jobs ADD COLUMN secondary_model_id TEXT"),
             ("secondary_text", "ALTER TABLE jobs ADD COLUMN secondary_text TEXT"),
             ("translate_to", "ALTER TABLE jobs ADD COLUMN translate_to TEXT"),
+            ("phase", "ALTER TABLE jobs ADD COLUMN phase TEXT"),
         ):
             if col not in job_cols:
                 conn.execute(ddl)

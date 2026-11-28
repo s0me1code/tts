@@ -177,6 +177,91 @@ function queueJobsForChapter(
   )
 }
 
+function isLocalPendingJob(job: HelperJob): boolean {
+  return job.id.startsWith("pending-")
+}
+
+function dualPendingId(
+  side: "l1" | "l2",
+  chapter: number | "paste"
+): string {
+  return `pending-${side}-ch-${chapter}`
+}
+
+function makePendingJob(input: {
+  id: string
+  chapter: number | null
+  voiceId: string
+  savedPickId: string | null
+  sourceId: string | null
+  phase: string
+}): HelperJob {
+  return {
+    id: input.id,
+    text: "",
+    voiceId: input.voiceId,
+    engineVoiceId: "",
+    modelId: "",
+    sourceId: input.sourceId,
+    savedPickId: input.savedPickId,
+    chapter: input.chapter,
+    playlistId: null,
+    status: "waiting",
+    createdAt: new Date().toISOString(),
+    startedAt: null,
+    finishedAt: null,
+    audioPath: null,
+    error: null,
+    computeBackend: null,
+    deviceName: null,
+    wordCount: 0,
+    durationSeconds: null,
+    phase: input.phase,
+    progress: 0,
+  }
+}
+
+/** Drop local pending once a real job for the same voice+chapter+pick exists. */
+function mergeJobsPreservingPending(
+  prev: HelperJob[],
+  server: HelperJob[]
+): HelperJob[] {
+  const pending = prev.filter((j) => {
+    if (!isLocalPendingJob(j)) return false
+    return !server.some(
+      (s) =>
+        s.voiceId === j.voiceId &&
+        s.chapter === j.chapter &&
+        s.savedPickId === j.savedPickId
+    )
+  })
+  return [...pending, ...server]
+}
+
+function removePendingIds(
+  prev: HelperJob[],
+  ids: string[]
+): HelperJob[] {
+  const drop = new Set(ids)
+  return prev.filter((j) => !drop.has(j.id))
+}
+
+function upsertPendingJobs(
+  prev: HelperJob[],
+  placeholders: HelperJob[]
+): HelperJob[] {
+  const ids = new Set(placeholders.map((p) => p.id))
+  return [...placeholders, ...prev.filter((j) => !ids.has(j.id))]
+}
+
+function setPendingPhase(
+  prev: HelperJob[],
+  id: string,
+  phase: string
+): HelperJob[] {
+  return prev.map((j) => (j.id === id ? { ...j, phase } : j))
+}
+
 function SectionHeading({
   children,
   href,
@@ -1027,7 +1112,11 @@ export function KitchenBoard({
       if (cancelled) return
       setInstalledModelIds(new Set((installed ?? []).map((m) => m.modelId)))
       setHardware(hw)
-      setJobs(jobSnap?.jobs ?? [])
+      setJobs((prev) => {
+        const next = mergeJobsPreservingPending(prev, jobSnap?.jobs ?? [])
+        jobsRef.current = next
+        return next
+      })
       setQueuePaused(jobSnap?.paused ?? false)
       setProcessed(processedList ?? [])
       setPlaylists(playlistList ?? [])
@@ -1120,51 +1209,16 @@ export function KitchenBoard({
     setJobs((prev) => {
       const next = [
         result.job,
-        ...prev.filter((j) => j.id !== result.job.id),
-      ]
-      jobsRef.current = next
-      return next
-    })
-    return null
-  }
-
-  async function enqueueBilingual(payload: {
-    text: string
-    secondaryText?: string | null
-    translateTo?: string | null
-    sourceId?: string | null
-    savedPickId?: string | null
-    chapter?: number | null
-  }): Promise<string | null> {
-    if (!primaryVoice || !secondaryVoice) {
-      return "Select primary and secondary voices."
-    }
-    const wantWords =
-      wordTimestamps &&
-      (primaryVoice.modelId === QWEN_TTS_MODEL_ID ||
-        secondaryVoice.modelId === QWEN_TTS_MODEL_ID)
-    const result = await createHelperJob({
-      text: payload.text,
-      voiceId: primaryVoice.id,
-      engineVoiceId: primaryVoice.engineVoiceId,
-      modelId: primaryVoice.modelId,
-      sourceId: payload.sourceId ?? undefined,
-      savedPickId: payload.savedPickId ?? undefined,
-      chapter: payload.chapter ?? undefined,
-      playlistId: selectedPlaylistId,
-      wordTimestamps: wantWords,
-      bilingual: true,
-      secondaryVoiceId: secondaryVoice.id,
-      secondaryEngineVoiceId: secondaryVoice.engineVoiceId,
-      secondaryModelId: secondaryVoice.modelId,
-      secondaryText: payload.secondaryText ?? null,
-      translateTo: payload.translateTo ?? null,
-    })
-    if (!result.ok) return result.error
-    setJobs((prev) => {
-      const next = [
-        result.job,
-        ...prev.filter((j) => j.id !== result.job.id),
+        ...prev.filter((j) => {
+          if (j.id === result.job.id) return false
+          if (!isLocalPendingJob(j)) return true
+          // Replace local placeholder for this voice + chapter + pick.
+          return !(
+            j.voiceId === result.job.voiceId &&
+            j.chapter === result.job.chapter &&
+            j.savedPickId === result.job.savedPickId
+          )
+        }),
       ]
       jobsRef.current = next
       return next
@@ -1196,18 +1250,71 @@ export function KitchenBoard({
         setSubmitError("Paste text on the primary side.")
         return
       }
+      if (!primaryVoice || !secondaryVoice) {
+        setSubmitError("Select primary and secondary voices.")
+        return
+      }
       if (!secondaryLanguageCode) {
         setSubmitError("Choose a second language.")
         return
       }
       setBatching(true)
+      const l1PendingId = dualPendingId("l1", "paste")
+      const l2PendingId = dualPendingId("l2", "paste")
+      const clearPastePendings = () => {
+        setJobs((prev) => {
+          const next = removePendingIds(prev, [l1PendingId, l2PendingId])
+          jobsRef.current = next
+          return next
+        })
+      }
       try {
+        const l1Text = text.trim()
         if (useGoogleTranslate) {
-          const err = await enqueueBilingual({
-            text: text.trim(),
-            translateTo: secondaryLanguageCode,
+          setJobs((prev) => {
+            const next = upsertPendingJobs(prev, [
+              makePendingJob({
+                id: l1PendingId,
+                chapter: null,
+                voiceId: primaryVoice.id,
+                savedPickId: null,
+                sourceId: null,
+                phase: "queued",
+              }),
+              makePendingJob({
+                id: l2PendingId,
+                chapter: null,
+                voiceId: secondaryVoice.id,
+                savedPickId: null,
+                sourceId: null,
+                phase: "translating",
+              }),
+            ])
+            jobsRef.current = next
+            return next
           })
-          if (err) setSubmitError(err)
+          const l1Err = await enqueueWithVoice(primaryVoice, { text: l1Text })
+          if (l1Err) {
+            clearPastePendings()
+            setSubmitError(l1Err)
+            return
+          }
+          const translated = await helperTranslate({
+            text: l1Text,
+            languageCode: secondaryLanguageCode,
+          })
+          if (!translated.ok) {
+            clearPastePendings()
+            setSubmitError(`L2 translate failed: ${translated.error}`)
+            return
+          }
+          const l2Err = await enqueueWithVoice(secondaryVoice, {
+            text: translated.text,
+          })
+          if (l2Err) {
+            clearPastePendings()
+            setSubmitError(l2Err)
+          }
           return
         }
         const l2Text = secondaryText.trim()
@@ -1217,11 +1324,39 @@ export function KitchenBoard({
           )
           return
         }
-        const err = await enqueueBilingual({
-          text: text.trim(),
-          secondaryText: l2Text,
+        setJobs((prev) => {
+          const next = upsertPendingJobs(prev, [
+            makePendingJob({
+              id: l1PendingId,
+              chapter: null,
+              voiceId: primaryVoice.id,
+              savedPickId: null,
+              sourceId: null,
+              phase: "queued",
+            }),
+            makePendingJob({
+              id: l2PendingId,
+              chapter: null,
+              voiceId: secondaryVoice.id,
+              savedPickId: null,
+              sourceId: null,
+              phase: "queued",
+            }),
+          ])
+          jobsRef.current = next
+          return next
         })
-        if (err) setSubmitError(err)
+        const l1Err = await enqueueWithVoice(primaryVoice, { text: l1Text })
+        if (l1Err) {
+          clearPastePendings()
+          setSubmitError(l1Err)
+          return
+        }
+        const l2Err = await enqueueWithVoice(secondaryVoice, { text: l2Text })
+        if (l2Err) {
+          clearPastePendings()
+          setSubmitError(l2Err)
+        }
       } finally {
         setBatching(false)
       }
@@ -1354,8 +1489,9 @@ export function KitchenBoard({
           jobsRef.current,
           selectedPick.id,
           n
-        )
+        ).filter((j) => !isLocalPendingJob(j))
         if (existing.length > 0 && opts?.allowDupChapter !== n) {
+          // Dual pair: both L1 and L2 mono jobs for this chapter.
           setChapterDupPrompt({
             chapter: n,
             existingIds: existing.map((j) => j.id),
@@ -1367,6 +1503,40 @@ export function KitchenBoard({
           return
         }
 
+        const l1PendingId = dualPendingId("l1", n)
+        const l2PendingId = dualPendingId("l2", n)
+        const clearChapterPendings = () => {
+          setJobs((prev) => {
+            const next = removePendingIds(prev, [l1PendingId, l2PendingId])
+            jobsRef.current = next
+            return next
+          })
+        }
+
+        // Both voice queues light up immediately.
+        setJobs((prev) => {
+          const next = upsertPendingJobs(prev, [
+            makePendingJob({
+              id: l1PendingId,
+              chapter: n,
+              voiceId: primaryVoice.id,
+              savedPickId: selectedPick.id,
+              sourceId: selectedPick.sourceId,
+              phase: "fetching",
+            }),
+            makePendingJob({
+              id: l2PendingId,
+              chapter: n,
+              voiceId: secondaryVoice.id,
+              savedPickId: selectedPick.id,
+              sourceId: selectedPick.sourceId,
+              phase: "waiting_for_fetch",
+            }),
+          ])
+          jobsRef.current = next
+          return next
+        })
+
         const primaryChapter = await helperFetchChapter({
           adapter: selectedPickSite.adapter as unknown as Record<
             string,
@@ -1376,6 +1546,7 @@ export function KitchenBoard({
           chapter: n,
         })
         if (!primaryChapter.ok) {
+          clearChapterPendings()
           setBatching(false)
           setDualSkipPrompt({
             chapter: n,
@@ -1390,15 +1561,45 @@ export function KitchenBoard({
           title: primaryChapter.title,
           text: primaryChapter.text,
         })
-        const err = await enqueueBilingual({
+
+        const l1Err = await enqueueWithVoice(primaryVoice, {
           text: primaryChapter.text,
-          translateTo: secondaryLanguageCode,
           sourceId: selectedPick.sourceId,
           savedPickId: selectedPick.id,
           chapter: n,
         })
-        if (err) {
-          setSubmitError(`Chapter ${n}: ${err}`)
+        if (l1Err) {
+          clearChapterPendings()
+          setSubmitError(`Chapter ${n} L1: ${l1Err}`)
+          return
+        }
+
+        setJobs((prev) => {
+          const next = setPendingPhase(prev, l2PendingId, "translating")
+          jobsRef.current = next
+          return next
+        })
+        const translated = await helperTranslate({
+          text: primaryChapter.text,
+          languageCode: secondaryLanguageCode,
+        })
+        if (!translated.ok) {
+          clearChapterPendings()
+          setSubmitError(
+            `Chapter ${n} L2 translate failed: ${translated.error}`
+          )
+          return
+        }
+
+        const l2Err = await enqueueWithVoice(secondaryVoice, {
+          text: translated.text,
+          sourceId: selectedPick.sourceId,
+          savedPickId: selectedPick.id,
+          chapter: n,
+        })
+        if (l2Err) {
+          clearChapterPendings()
+          setSubmitError(`Chapter ${n} L2: ${l2Err}`)
           return
         }
       }
@@ -2827,7 +3028,14 @@ export function KitchenBoard({
               void (queuePaused ? resumeHelperJobs() : pauseHelperJobs()).then(
                 (r) => {
                   if (r.ok) {
-                    setJobs(r.snapshot.jobs)
+                    setJobs((prev) => {
+                      const next = mergeJobsPreservingPending(
+                        prev,
+                        r.snapshot.jobs
+                      )
+                      jobsRef.current = next
+                      return next
+                    })
                     setQueuePaused(r.snapshot.paused)
                   }
                 }
@@ -2854,19 +3062,25 @@ export function KitchenBoard({
                     Queue · {voiceName}
                   </p>
                   {group.jobs.map((job) => {
-                    const fill =
-                      job.status === "running"
-                        ? Math.round(
+                    const label = job.phase ?? job.status
+                    const showPhaseProgress =
+                      job.status === "running" ||
+                      ((job.phase === "translating" ||
+                        job.phase === "synthesizing") &&
+                        job.progress > 0)
+                    const fill = showPhaseProgress
+                      ? Math.round(
                           Math.max(0, Math.min(1, job.progress)) * 100
                         )
-                        : 0
+                      : 0
+                    const localPending = isLocalPendingJob(job)
                     return (
                       <div
                         key={job.id}
                         data-testid={`kitchen-job-${job.id}`}
                         className="relative overflow-hidden rounded-lg border border-border text-sm"
                       >
-                        {job.status === "running" ? (
+                        {showPhaseProgress ? (
                           <div
                             aria-hidden
                             className="pointer-events-none absolute inset-y-0 left-0 bg-primary/20 transition-[width] duration-500 ease-out"
@@ -2877,17 +3091,18 @@ export function KitchenBoard({
                         <div className="relative p-3">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-medium capitalize">
-                              {job.status}
+                              {label}
                               {job.chapter != null
                                 ? ` · ch ${job.chapter}`
                                 : ""}
-                              {job.status === "running" && fill > 0
+                              {showPhaseProgress && fill > 0
                                 ? ` · ${fill}%`
                                 : ""}
                             </span>
                             <div className="flex flex-wrap items-center gap-1">
-                              {job.status === "waiting" ||
-                                job.status === "running" ? (
+                              {!localPending &&
+                              (job.status === "waiting" ||
+                                job.status === "running") ? (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -2930,23 +3145,25 @@ export function KitchenBoard({
                                   Retry
                                 </Button>
                               ) : null}
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                data-testid={`kitchen-remove-${job.id}`}
-                                onClick={() =>
-                                  void removeHelperJob(job.id).then((r) => {
-                                    if (r.ok) {
-                                      setJobs((prev) =>
-                                        prev.filter((j) => j.id !== r.jobId)
-                                      )
-                                    }
-                                  })
-                                }
-                              >
-                                Remove
-                              </Button>
+                              {!localPending ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  data-testid={`kitchen-remove-${job.id}`}
+                                  onClick={() =>
+                                    void removeHelperJob(job.id).then((r) => {
+                                      if (r.ok) {
+                                        setJobs((prev) =>
+                                          prev.filter((j) => j.id !== r.jobId)
+                                        )
+                                      }
+                                    })
+                                  }
+                                >
+                                  Remove
+                                </Button>
+                              ) : null}
                             </div>
                           </div>
                           <p className="mt-1 line-clamp-2 text-muted-foreground">

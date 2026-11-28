@@ -451,11 +451,13 @@ export type HelperJob = {
   deviceName: string | null
   wordCount: number
   durationSeconds: number | null
-  /** 0–1 synthesis progress while running; 0 when waiting. */
+  /** Current phase label (queued / translating / synthesizing); null falls back to status. */
+  phase: string | null
+  /** 0–1 progress for the current phase; 0 when waiting/queued. */
   progress: number
 }
 
-function parseJob(raw: unknown): HelperJob | null {
+export function parseJob(raw: unknown): HelperJob | null {
   if (typeof raw !== "object" || raw === null) return null
   const r = raw as Record<string, unknown>
   if (typeof r.id !== "string" || typeof r.status !== "string") return null
@@ -485,6 +487,7 @@ function parseJob(raw: unknown): HelperJob | null {
     wordCount: typeof r.word_count === "number" ? r.word_count : 0,
     durationSeconds:
       typeof r.duration_seconds === "number" ? r.duration_seconds : null,
+    phase: typeof r.phase === "string" ? r.phase : null,
     progress,
   }
 }

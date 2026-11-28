@@ -10,6 +10,7 @@ from app.translate import (
     TranslationError,
     resolve_target,
     split_paragraphs,
+    translate_paragraphs,
     translate_text,
 )
 
@@ -62,6 +63,32 @@ class TranslateTextTest(unittest.TestCase):
         with patch("app.translate.urllib.request.urlopen", return_value=FakeResp()):
             with self.assertRaises(TranslationError):
                 translate_text("Hello\n\nWorld", "es")
+
+    def test_translate_paragraphs_reports_progress_0_to_1(self) -> None:
+        payload = json.dumps([["Hola", "Mundo"]]).encode("utf-8")
+
+        class FakeResp:
+            def __enter__(self) -> FakeResp:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return payload
+
+        seen: list[float] = []
+        with patch("app.translate.urllib.request.urlopen", return_value=FakeResp()):
+            out = translate_paragraphs(
+                ["Hello", "World"],
+                "es",
+                on_progress=seen.append,
+            )
+        self.assertEqual(out, ["Hola", "Mundo"])
+        self.assertTrue(seen)
+        self.assertTrue(all(0.0 <= value <= 1.0 for value in seen))
+        self.assertEqual(seen[-1], 1.0)
+        self.assertEqual(seen, sorted(seen))
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import html
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 #: Kitchen / source language codes → Google Translate targets.
 TRANSLATE_TARGETS: dict[str, str] = {
@@ -85,14 +85,26 @@ def split_paragraphs(text: str) -> list[str]:
     return [p for p in parts if p] or ([text.strip()] if text.strip() else [])
 
 
-def translate_paragraphs(paragraphs: list[str], language_code: str) -> list[str]:
-    """Translate each paragraph; returns one string per input paragraph."""
+def translate_paragraphs(
+    paragraphs: list[str],
+    language_code: str,
+    on_progress: Callable[[float], None] | None = None,
+) -> list[str]:
+    """Translate each paragraph; returns one string per input paragraph.
+
+    ``on_progress`` receives a 0–1 fraction (paragraphs completed / total).
+    """
     target = resolve_target(language_code)
     if not paragraphs:
         return []
     out: list[str] = []
+    total = len(paragraphs)
+    done = 0
     for batch in _batches(paragraphs):
         out.extend(_translate_batch(batch, target))
+        done += len(batch)
+        if on_progress is not None and total > 0:
+            on_progress(done / total)
     return out
 
 
