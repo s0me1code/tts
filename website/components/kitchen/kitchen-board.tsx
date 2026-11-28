@@ -41,7 +41,7 @@ import {
   samplePlayerKey,
   useVoiceSamplePlayer,
 } from "@/hooks/use-voice-sample-player"
-import type { VoiceCard, VoiceInstallInfo, VoiceSampleKind } from "@/db/voice-types"
+import type { VoiceCard, VoiceSampleKind } from "@/db/voice-types"
 import {
   QWEN_ALIGNER_MODEL,
   QWEN_ALIGNER_MODEL_ID,
@@ -224,12 +224,10 @@ function SectionHeading({
 
 export function KitchenBoard({
   voices,
-  installByVoiceId,
   collections,
   membershipByVoiceId,
 }: {
   voices: VoiceCard[]
-  installByVoiceId: Record<string, VoiceInstallInfo>
   collections: KitchenCollection[]
   membershipByVoiceId: Record<string, string[]>
 }) {
@@ -319,12 +317,6 @@ export function KitchenBoard({
   const primaryVoice = selectedVoices[0] ?? null
   const secondaryVoice =
     voices.find((v) => v.id === secondaryVoiceId) ?? null
-  const installTargetVoice = dualLanguage
-    ? (primaryVoice ?? secondaryVoice)
-    : primaryVoice
-  const installInfo = installTargetVoice
-    ? (installByVoiceId[installTargetVoice.id] ?? null)
-    : null
   const modelsNeeded = React.useMemo(() => {
     const list = dualLanguage
       ? [primaryVoice, secondaryVoice].filter((v): v is VoiceCard => v != null)
@@ -1018,19 +1010,6 @@ export function KitchenBoard({
       window.clearInterval(id)
     }
   }, [state])
-
-  async function onInstallModel() {
-    const missing = modelsNeeded[0]
-    if (!missing) return
-    setInstalling(true)
-    const result = await installHelperModel(missing.modelId)
-    setInstalling(false)
-    if (result.ok) {
-      setInstalledModelIds((prev) => new Set(prev).add(missing.modelId))
-    } else {
-      setSubmitError(result.error)
-    }
-  }
 
   async function onInstallAligner() {
     setInstalling(true)
@@ -1826,30 +1805,6 @@ export function KitchenBoard({
             </div>
           ) : null}
         </div>
-        {modelsNeeded.length > 0 && installInfo ? (
-          <div
-            className="rounded-lg border border-border bg-muted/40 p-3"
-            data-testid="kitchen-install-prompt"
-          >
-            <p className="text-sm font-medium">
-              Install {installInfo.modelName}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Size: {formatModelSize(installInfo.sizeBytes)}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {installInfo.hardwareRequirements}
-            </p>
-            <Button
-              type="button"
-              className="mt-2"
-              disabled={installing || state !== "connected"}
-              onClick={() => void onInstallModel()}
-            >
-              {installing ? "Installing…" : `Install ${installInfo.modelName}`}
-            </Button>
-          </div>
-        ) : null}
         {alignerNeeded ? (
           <div
             className="rounded-lg border border-border bg-muted/40 p-3"

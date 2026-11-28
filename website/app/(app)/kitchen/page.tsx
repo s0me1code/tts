@@ -5,7 +5,6 @@ import {
 } from "@/db/collections"
 import {
   listVoiceCards,
-  listVoiceInstallInfo,
   seedKokoroCatalog,
   seedQwenCatalog,
 } from "@/db/voices"
@@ -15,13 +14,7 @@ export default async function Page() {
   await seedKokoroCatalog()
   await seedQwenCatalog()
   const account = await getOptionalAccount()
-  const [voices, installInfos] = await Promise.all([
-    listVoiceCards(),
-    listVoiceInstallInfo(),
-  ])
-  const installByVoiceId = Object.fromEntries(
-    installInfos.map((info) => [info.id, info])
-  )
+  const voices = await listVoiceCards()
 
   const [picker, membershipByVoiceId] = await Promise.all([
     account
@@ -39,7 +32,6 @@ export default async function Page() {
   return (
     <KitchenBoard
       voices={voices}
-      installByVoiceId={installByVoiceId}
       collections={collections}
       membershipByVoiceId={membershipByVoiceId}
     />
