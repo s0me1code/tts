@@ -14,6 +14,7 @@ import {
   createUserSource,
   loadSavedPicks,
   makeLanguage,
+  languageOrigin,
   mergeDiscoveredLanguages,
   normalizeBaseUrl,
   picksForSource,
@@ -30,8 +31,8 @@ type FamilyChoice = "api" | "scrape"
 
 const SUGGESTED_LANGS: SourceLanguage[] = [
   ...PHOENIX_LANGUAGES,
-  { code: "ko", label: "Korean", filterValue: "2" },
-  { code: "other", label: "Other" },
+  { code: "ko", label: "Korean", filterValue: "2", origin: "catalog" },
+  { code: "other", label: "Other", origin: "catalog" },
 ]
 
 function emptyForm(family: FamilyChoice = "api") {
@@ -447,7 +448,11 @@ export function SourceEditorAside({
                     <span className="text-muted-foreground">
                       {" "}
                       ({lang.code}
-                      {lang.filterValue ? ` · ${lang.filterValue}` : ""})
+                      {lang.filterValue ? ` · ${lang.filterValue}` : ""}
+                      {languageOrigin(lang) === "langselector"
+                        ? " · translate"
+                        : ""}
+                      )
                     </span>
                   </span>
                   <button

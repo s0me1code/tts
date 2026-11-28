@@ -4,6 +4,7 @@ import {
   GOOGLE_TRANSLATE_LANGUAGE_OPTIONS,
   PASTE_LANGUAGE_OPTIONS,
   keepOrDefaultSecondaryLanguageCode,
+  mergeSourceAndTranslateLanguages,
   translateTargetForLanguageCode,
   voiceMatchesSourceLanguage,
   voiceTagsForSourceLanguage,
@@ -50,6 +51,16 @@ describe("kitchen voice language", () => {
     expect(voiceMatchesSourceLanguage("German", "de")).toBe(true)
   })
 
+  it("merges source langs with Google translate options without clobbering catalog", () => {
+    const merged = mergeSourceAndTranslateLanguages([
+      { code: "en", label: "English", filterValue: "4", origin: "catalog" },
+      { code: "zh", label: "Chinese", filterValue: "1", origin: "catalog" },
+    ])
+    expect(merged.find((l) => l.code === "en")?.origin).toBe("catalog")
+    expect(merged.find((l) => l.code === "de")?.origin).toBe("langselector")
+    expect(merged.some((l) => l.code === "fr")).toBe(true)
+  })
+
   it("keeps a valid L2 instead of resetting to the default other language", () => {
     expect(
       keepOrDefaultSecondaryLanguageCode({
@@ -72,5 +83,17 @@ describe("kitchen voice language", () => {
         googleTranslate: true,
       })
     ).toBe("zh")
+    const siteLanguages = [
+      { code: "en", label: "English", origin: "catalog" as const },
+      { code: "de", label: "German", origin: "langselector" as const },
+    ]
+    expect(
+      keepOrDefaultSecondaryLanguageCode({
+        current: null,
+        primaryCode: "en",
+        googleTranslate: false,
+        siteLanguages,
+      })
+    ).toBe("de")
   })
 })

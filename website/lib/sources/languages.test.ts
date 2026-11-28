@@ -5,11 +5,13 @@ import {
   defaultLanguageCode,
   defaultOtherLanguage,
   languageFilterValue,
+  languageOrigin,
+  languageOriginForCode,
   mergeDiscoveredLanguages,
   selectableLanguages,
   sourceSupportsLanguagePicker,
 } from "./languages"
-import type { SourceLanguage } from "./types"
+import type { ContentSource, SourceLanguage } from "./types"
 
 describe("source languages", () => {
   const phoenix = BUILTIN_SOURCES.find((s) => s.id === "novel-phoenix")!
@@ -37,6 +39,25 @@ describe("source languages", () => {
   it("resolves Phoenix country filter values", () => {
     expect(languageFilterValue(phoenix, "en")).toBe("4")
     expect(languageFilterValue(phoenix, "zh")).toBe("1")
+  })
+
+  it("treats missing origin as catalog", () => {
+    expect(languageOrigin({ code: "en", label: "English" })).toBe("catalog")
+    expect(languageOrigin({ code: "de", label: "German", origin: "langselector" })).toBe(
+      "langselector"
+    )
+  })
+
+  it("resolves origin by code on a source", () => {
+    const source = {
+      ...phoenix,
+      languages: [
+        ...phoenix.languages,
+        { code: "de", label: "German", origin: "langselector" as const },
+      ],
+    } satisfies ContentSource
+    expect(languageOriginForCode(source, "zh")).toBe("catalog")
+    expect(languageOriginForCode(source, "de")).toBe("langselector")
   })
 })
 
@@ -69,6 +90,7 @@ describe("mergeDiscoveredLanguages", () => {
     expect(next.find((l) => l.code === "de")).toEqual({
       code: "de",
       label: "German",
+      origin: "langselector",
     })
   })
 

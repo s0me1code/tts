@@ -113,6 +113,8 @@ class ContentChapterBody(BaseModel):
     adapter: dict
     novelKey: str = Field(min_length=1)
     chapter: int = Field(ge=1)
+    # When set (langselector / Google target), scrape then translateHtml.
+    languageCode: str | None = None
 
 
 class ContentLanguagesBody(BaseModel):
@@ -240,8 +242,15 @@ def content_search(body: ContentSearchBody) -> dict:
 @app.post("/content/chapter")
 def content_chapter(body: ContentChapterBody) -> dict:
     try:
-        return fetch_chapter(body.adapter, body.novelKey, body.chapter)
+        return fetch_chapter(
+            body.adapter,
+            body.novelKey,
+            body.chapter,
+            language_code=body.languageCode,
+        )
     except ContentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TranslationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

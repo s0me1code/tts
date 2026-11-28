@@ -130,6 +130,26 @@ class ContentScrapeTest(unittest.TestCase):
         self.assertEqual(out["title"], "Chapter 1")
         self.assertIn("Once upon a time", out["text"])
 
+    def test_chapter_translates_when_language_code_set(self) -> None:
+        html = """
+        <html><body>
+          <h1>Chapter 1</h1>
+          <div id="chr-content"><p>Once upon a time.</p></div>
+        </body></html>
+        """
+        with (
+            patch("app.content.scrape_adapter.http_get_text", return_value=html),
+            patch(
+                "app.translate.translate_text",
+                return_value="Es war einmal.",
+            ) as translate_mock,
+        ):
+            out = fetch_chapter(PHOENIX, "shadow-slave", 1, language_code="de")
+        translate_mock.assert_called_once_with("Once upon a time.", "de")
+        self.assertEqual(out["text"], "Es war einmal.")
+        self.assertEqual(out["languageCode"], "de")
+        self.assertEqual(out["title"], "Chapter 1")
+
     def test_chapter_prefers_content_id_over_ad_wrapper(self) -> None:
         """Novel Phoenix: outer d-chapter-content is ads; prose lives in #content."""
         html = """

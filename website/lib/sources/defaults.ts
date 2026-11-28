@@ -22,18 +22,21 @@ export const LANG_EN: SourceLanguage = {
   code: "en",
   label: "English",
   filterValue: "4",
+  origin: "catalog",
 }
 
 export const LANG_ZH: SourceLanguage = {
   code: "zh",
   label: "Chinese",
   filterValue: "1",
+  origin: "catalog",
 }
 
 export const LANG_JA: SourceLanguage = {
   code: "ja",
   label: "Japanese",
   filterValue: "3",
+  origin: "catalog",
 }
 
 /** Phoenix-style language filter set. */
@@ -41,7 +44,7 @@ export const PHOENIX_LANGUAGES: SourceLanguage[] = [LANG_EN, LANG_ZH, LANG_JA]
 
 /** Archive catalog is English-first. */
 export const ARCHIVE_LANGUAGES: SourceLanguage[] = [
-  { code: "en", label: "English" },
+  { code: "en", label: "English", origin: "catalog" },
 ]
 
 export function normalizeBaseUrl(url: string): string {

@@ -670,18 +670,25 @@ export async function helperFetchChapter(input: {
   adapter: Record<string, unknown>
   novelKey: string
   chapter: number
+  /** When set, helper scrapes then Google-translates (langselector path). */
+  languageCode?: string | null
 }): Promise<
-  { ok: true; text: string; title: string } | { ok: false; error: string }
+  | { ok: true; text: string; title: string; languageCode?: string }
+  | { ok: false; error: string }
 > {
   try {
+    const payload: Record<string, unknown> = {
+      adapter: input.adapter,
+      novelKey: input.novelKey,
+      chapter: input.chapter,
+    }
+    const languageCode = input.languageCode?.trim()
+    if (languageCode) payload.languageCode = languageCode
+
     const res = await fetch(`${HELPER_BASE_URL}/content/chapter`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        adapter: input.adapter,
-        novelKey: input.novelKey,
-        chapter: input.chapter,
-      }),
+      body: JSON.stringify(payload),
     })
     if (!res.ok) {
       return {
@@ -701,6 +708,9 @@ export async function helperFetchChapter(input: {
       ok: true,
       text: r.text,
       title: typeof r.title === "string" ? r.title : `Chapter ${input.chapter}`,
+      ...(typeof r.languageCode === "string" && r.languageCode
+        ? { languageCode: r.languageCode }
+        : {}),
     }
   } catch (err) {
     return {

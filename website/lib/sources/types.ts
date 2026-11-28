@@ -11,6 +11,9 @@ export type SourceStatus = "working" | "broken" | "wip"
 /** Which adapter family this source uses. */
 export type SourceFamily = "api" | "scrape" | "paste"
 
+/** How chapter text is obtained for this language on a source. */
+export type SourceLanguageOrigin = "catalog" | "langselector"
+
 export type SourceLanguage = {
   /** BCP-ish code for UI (en, zh, ja, …). */
   code: string
@@ -20,6 +23,11 @@ export type SourceLanguage = {
    * Optional for API sources that only tag language on results.
    */
   filterValue?: string
+  /**
+   * `catalog` = native scrape/API body (default).
+   * `langselector` = scrape original then Google-translate (Phoenix menu).
+   */
+  origin?: SourceLanguageOrigin
 }
 
 /**

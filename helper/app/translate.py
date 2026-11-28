@@ -9,9 +9,12 @@ import urllib.request
 from collections.abc import Callable, Iterator
 
 #: Kitchen / source language codes → Google Translate targets.
+#: Unknown ISO-ish codes (Phoenix #langselector) pass through after normalize.
 TRANSLATE_TARGETS: dict[str, str] = {
     "en": "en",
     "zh": "zh-CN",
+    "zh-cn": "zh-CN",
+    "zh-tw": "zh-TW",
     "ja": "ja",
     "es": "es",
     "fr": "fr",
@@ -34,11 +37,23 @@ class TranslationError(RuntimeError):
 
 
 def resolve_target(language_code: str) -> str:
-    code = (language_code or "").strip().lower()
-    target = TRANSLATE_TARGETS.get(code)
-    if not target:
+    raw = (language_code or "").strip()
+    if not raw:
+        raise TranslationError("Unsupported language code: ''")
+    mapped = TRANSLATE_TARGETS.get(raw) or TRANSLATE_TARGETS.get(raw.lower())
+    if mapped:
+        return mapped
+    # Passthrough for #langselector codes (af, sq, de, zh-TW, …).
+    if "-" in raw:
+        primary, _, rest = raw.partition("-")
+        if primary.lower() == "zh" and rest.upper() == "TW":
+            return "zh-TW"
+        candidate = f"{primary.lower()}-{rest}"
+    else:
+        candidate = raw.lower()
+    if not candidate.replace("-", "").isalnum():
         raise TranslationError(f"Unsupported language code: {language_code!r}")
-    return target
+    return candidate
 
 
 def _batches(texts: list[str]) -> Iterator[list[str]]:

@@ -19,8 +19,13 @@ class TranslateHelpersTest(unittest.TestCase):
     def test_resolve_target(self) -> None:
         self.assertEqual(resolve_target("zh"), "zh-CN")
         self.assertEqual(resolve_target("ja"), "ja")
+        self.assertEqual(resolve_target("de"), "de")
+        self.assertEqual(resolve_target("af"), "af")
+        self.assertEqual(resolve_target("zh-TW"), "zh-TW")
         with self.assertRaises(TranslationError):
-            resolve_target("xx")
+            resolve_target("")
+        with self.assertRaises(TranslationError):
+            resolve_target("!!!")
 
     def test_split_paragraphs(self) -> None:
         self.assertEqual(

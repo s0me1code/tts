@@ -1,4 +1,8 @@
-import type { ContentSource, SourceLanguage } from "./types"
+import type {
+  ContentSource,
+  SourceLanguage,
+  SourceLanguageOrigin,
+} from "./types"
 
 /** Languages the UI can pick (excludes Free Text "any"). */
 export function selectableLanguages(
@@ -7,20 +11,44 @@ export function selectableLanguages(
   return source.languages.filter((l) => l.code !== "any")
 }
 
+/** Effective origin; missing/legacy rows count as catalog. */
+export function languageOrigin(
+  lang: SourceLanguage | null | undefined
+): SourceLanguageOrigin {
+  return lang?.origin === "langselector" ? "langselector" : "catalog"
+}
+
+export function languageOriginForCode(
+  source: ContentSource | null | undefined,
+  languageCode: string | null | undefined
+): SourceLanguageOrigin {
+  if (!source || !languageCode) return "catalog"
+  const lang = source.languages.find((l) => l.code === languageCode)
+  return languageOrigin(lang)
+}
+
 /**
  * Merge discovered `#langselector` languages into a source language list.
- * Never overwrites an existing entry that already has `filterValue` (e.g. zh/ja).
- * Existing codes without filterValue keep their row; new codes are appended.
+ * Never overwrites an existing entry (preserves catalog filterValue).
+ * New rows are tagged `origin: "langselector"`.
  */
 export function mergeDiscoveredLanguages(
   current: SourceLanguage[],
   discovered: Array<{ code: string; label: string }>,
   selectedCodes: ReadonlySet<string> | readonly string[]
 ): SourceLanguage[] {
-  const selected =
-    selectedCodes instanceof Set
-      ? selectedCodes
-      : new Set(selectedCodes.map((c) => c.trim()).filter(Boolean))
+  const selected = new Set<string>()
+  if (selectedCodes instanceof Set) {
+    for (const code of selectedCodes) {
+      const trimmed = code.trim()
+      if (trimmed) selected.add(trimmed)
+    }
+  } else {
+    for (const code of selectedCodes) {
+      const trimmed = code.trim()
+      if (trimmed) selected.add(trimmed)
+    }
+  }
   if (selected.size === 0) return [...current]
 
   const byCode = new Map(current.map((l) => [l.code, l]))
@@ -34,6 +62,7 @@ export function mergeDiscoveredLanguages(
     const next: SourceLanguage = {
       code,
       label: row.label.trim() || code,
+      origin: "langselector",
     }
     byCode.set(code, next)
     out.push(next)

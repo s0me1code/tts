@@ -36,15 +36,32 @@ def fetch_chapter(
     adapter: dict[str, Any],
     novel_key: str,
     chapter: int,
+    language_code: str | None = None,
 ) -> dict[str, str]:
+    """Fetch chapter text; optionally Google-translate to ``language_code``."""
     family = adapter.get("family")
     if family == "api":
-        return fetch_api_chapter(adapter, novel_key, chapter)
-    if family == "scrape":
-        return fetch_scrape_chapter(adapter, novel_key, chapter)
-    if family == "paste":
+        out = fetch_api_chapter(adapter, novel_key, chapter)
+    elif family == "scrape":
+        out = fetch_scrape_chapter(adapter, novel_key, chapter)
+    elif family == "paste":
         raise ContentError("paste sources do not support chapter fetch")
-    raise ContentError(f"unknown adapter family: {family!r}")
+    else:
+        raise ContentError(f"unknown adapter family: {family!r}")
+
+    code = (language_code or "").strip()
+    if not code:
+        return out
+
+    # Local import avoids content↔translate cycles at module load.
+    from app.translate import translate_text
+
+    translated = translate_text(out["text"], code)
+    return {
+        "text": translated,
+        "title": out.get("title") or f"Chapter {chapter}",
+        "languageCode": code,
+    }
 
 
 def fetch_languages(

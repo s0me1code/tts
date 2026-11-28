@@ -33,8 +33,8 @@ export function makeLanguage(input: {
   if (!code) throw new Error("Language code is required")
   const filterValue = input.filterValue?.trim()
   return filterValue
-    ? { code, label, filterValue }
-    : { code, label }
+    ? { code, label, filterValue, origin: "catalog" }
+    : { code, label, origin: "catalog" }
 }
 
 function buildAdapter(input: NewSourceInput, baseUrl: string) {

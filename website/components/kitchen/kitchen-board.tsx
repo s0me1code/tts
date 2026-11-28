@@ -91,6 +91,7 @@ import {
   defaultLanguageCode,
   defaultOtherLanguage,
   languageLabel,
+  languageOriginForCode,
   listSavedPicksWithSites,
   listSources,
   loadSavedPicks,
@@ -310,6 +311,41 @@ async function translateWithProgress(
     onProgress((index + 1) / paragraphs.length)
   }
   return { ok: true, text: out.join("\n\n") }
+}
+
+/**
+ * True when this language should scrape+translate:
+ * Google Translate toggle on, or source `#langselector` origin.
+ */
+function isTranslateLanguage(
+  source: ContentSource | null | undefined,
+  languageCode: string | null | undefined,
+  forceGoogleTranslate?: boolean
+): boolean {
+  const code = languageCode?.trim()
+  if (!code) return false
+  if (forceGoogleTranslate) return true
+  return languageOriginForCode(source, code) === "langselector"
+}
+
+/** languageCode for /content/chapter when this side needs scrape+translate. */
+function chapterTranslateCode(options: {
+  source: ContentSource | null | undefined
+  languageCode: string | null | undefined
+  forceGoogleTranslate?: boolean
+}): string | undefined {
+  const code = options.languageCode?.trim()
+  if (!code) return undefined
+  if (
+    isTranslateLanguage(
+      options.source,
+      code,
+      options.forceGoogleTranslate
+    )
+  ) {
+    return code
+  }
+  return undefined
 }
 
 function SectionHeading({
@@ -865,11 +901,10 @@ export function KitchenBoard({
       return
     }
     if (selectedPickSite && sourceSupportsLanguagePicker(selectedPickSite)) {
+      const langs = selectableLanguages(selectedPickSite)
       const l1 =
         primaryLanguageCode &&
-          selectableLanguages(selectedPickSite).some(
-            (l) => l.code === primaryLanguageCode
-          )
+          langs.some((l) => l.code === primaryLanguageCode)
           ? primaryLanguageCode
           : defaultLanguageCode(selectedPickSite)
       setPrimaryLanguageCode(l1)
@@ -879,6 +914,7 @@ export function KitchenBoard({
           current: secondaryLanguageCode,
           primaryCode: l1,
           googleTranslate: true,
+          siteLanguages: langs,
         })
       )
     }
@@ -902,9 +938,9 @@ export function KitchenBoard({
         const fallback =
           (selectedPickSite
             ? defaultOtherLanguage(
-              selectedPickSite,
-              primaryLanguageCode ?? defaultLanguageCode(selectedPickSite)
-            )?.code
+                selectedPickSite,
+                primaryLanguageCode ?? defaultLanguageCode(selectedPickSite)
+              )?.code
             : null) ??
           PASTE_LANGUAGE_OPTIONS.find((l) => l.code !== primaryLanguageCode)
             ?.code ??
@@ -1490,10 +1526,15 @@ export function KitchenBoard({
     if (!range || !selectedPick || !selectedPickSite) return
     setPreviewing(true)
     try {
+      const l1Translate = chapterTranslateCode({
+        source: selectedPickSite,
+        languageCode: primaryLanguageCode,
+      })
       const chapter = await helperFetchChapter({
         adapter: selectedPickSite.adapter as unknown as Record<string, unknown>,
         novelKey: selectedPick.novelKey,
         chapter: range.from,
+        languageCode: l1Translate,
       })
       if (!chapter.ok) {
         setFetchPreview(null)
@@ -1505,19 +1546,26 @@ export function KitchenBoard({
         title: chapter.title,
         text: chapter.text,
       })
-      if (
+      const l2NeedsTranslate =
         dualLanguage &&
-        useGoogleTranslate &&
-        secondaryLanguageCode
-      ) {
-        const translated = await helperTranslate({
-          text: chapter.text,
+        secondaryLanguageCode &&
+        isTranslateLanguage(
+          selectedPickSite,
+          secondaryLanguageCode,
+          useGoogleTranslate
+        )
+      if (l2NeedsTranslate && secondaryLanguageCode) {
+        const translated = await helperFetchChapter({
+          adapter: selectedPickSite.adapter as unknown as Record<
+            string,
+            unknown
+          >,
+          novelKey: selectedPick.novelKey,
+          chapter: range.from,
           languageCode: secondaryLanguageCode,
         })
         if (!translated.ok) {
-          setSubmitError(
-            `L2 translate preview failed: ${translated.error}`
-          )
+          setSubmitError(`L2 translate preview failed: ${translated.error}`)
           return
         }
         setTranslatePreview({
@@ -1556,9 +1604,14 @@ export function KitchenBoard({
       setSubmitError("Choose a second language.")
       return
     }
-    if (!useGoogleTranslate) {
+    const l2Translate = chapterTranslateCode({
+      source: selectedPickSite,
+      languageCode: secondaryLanguageCode,
+      forceGoogleTranslate: useGoogleTranslate,
+    })
+    if (!l2Translate) {
       setSubmitError(
-        "Enable Google Translate or paste L2 text (Paste mode on both sides)."
+        "Enable Google Translate, pick a #langselector language on the source, or paste L2 text."
       )
       return
     }
@@ -1619,6 +1672,10 @@ export function KitchenBoard({
           return next
         })
 
+        const l1Translate = chapterTranslateCode({
+          source: selectedPickSite,
+          languageCode: primaryLanguageCode,
+        })
         const primaryChapter = await helperFetchChapter({
           adapter: selectedPickSite.adapter as unknown as Record<
             string,
@@ -1626,6 +1683,7 @@ export function KitchenBoard({
           >,
           novelKey: selectedPick.novelKey,
           chapter: n,
+          languageCode: l1Translate,
         })
         if (!primaryChapter.ok) {
           clearChapterPendings()
@@ -1663,30 +1721,33 @@ export function KitchenBoard({
             return next
           })
         })
-        const translated = await translateWithProgress(
-          primaryChapter.text,
-          secondaryLanguageCode,
-          (progress) => {
-            flushSync(() => {
-              setJobs((prev) => {
-                const next = setPendingPhase(
-                  prev,
-                  l2PendingId,
-                  "translating",
-                  progress
-                )
-                jobsRef.current = next
-                return next
-              })
-            })
-          }
-        )
-        if (!translated.ok) {
+        // L2: dedicated scrape+translate fetch (langselector / Google path).
+        const translatedChapter = await helperFetchChapter({
+          adapter: selectedPickSite.adapter as unknown as Record<
+            string,
+            unknown
+          >,
+          novelKey: selectedPick.novelKey,
+          chapter: n,
+          languageCode: l2Translate,
+        })
+        if (!translatedChapter.ok) {
           clearChapterPendings()
           setSubmitError(
-            `Chapter ${n} L2 translate failed: ${translated.error}`
+            `Chapter ${n} L2 translate failed: ${translatedChapter.error}`
           )
           return
+        }
+        flushSync(() => {
+          setJobs((prev) => {
+            const next = setPendingPhase(prev, l2PendingId, "translating", 1)
+            jobsRef.current = next
+            return next
+          })
+        })
+        const translated = {
+          ok: true as const,
+          text: translatedChapter.text,
         }
 
         const l2Err = await enqueueWithVoice(secondaryVoice, {
@@ -1742,6 +1803,10 @@ export function KitchenBoard({
           >,
           novelKey: selectedPick.novelKey,
           chapter: n,
+          languageCode: chapterTranslateCode({
+            source: selectedPickSite,
+            languageCode: primaryLanguageCode,
+          }),
         })
         if (!chapter.ok) {
           setSubmitError(`Chapter ${n}: ${chapter.error}`)
@@ -1793,9 +1858,15 @@ export function KitchenBoard({
         )
         return
       }
-      if (!useGoogleTranslate) {
+      if (
+        !isTranslateLanguage(
+          selectedPickSite,
+          secondaryLanguageCode,
+          useGoogleTranslate
+        )
+      ) {
         setSubmitError(
-          "Enable Google Translate or paste L2 text."
+          "Enable Google Translate, pick a #langselector language on the source, or paste L2 text."
         )
         return
       }
@@ -2865,6 +2936,9 @@ export function KitchenBoard({
                   {secondaryLangOptions.map((lang) => (
                     <SelectItem key={lang.code} value={lang.code}>
                       {lang.label}
+                      {!useGoogleTranslate && lang.origin === "langselector"
+                        ? " · translate"
+                        : ""}
                     </SelectItem>
                   ))}
                   {!useGoogleTranslate && selectedPickSite ? (
@@ -2896,12 +2970,23 @@ export function KitchenBoard({
                 className="text-sm text-muted-foreground"
                 data-testid="kitchen-secondary-pick-mirror"
               >
-                Enable Google Translate to translate L2 from each chapter, or
-                switch to Paste and supply L2 text yourself.
+                {isTranslateLanguage(
+                  selectedPickSite,
+                  secondaryLanguageCode,
+                  false
+                )
+                  ? "L2 fetch uses this source’s #langselector language (scrape + translate)."
+                  : "Enable Google Translate, pick a #langselector language on the source, or switch to Paste."}
               </p>
             )}
 
-            {useGoogleTranslate && translatePreview ? (
+            {(useGoogleTranslate ||
+              isTranslateLanguage(
+                selectedPickSite,
+                secondaryLanguageCode,
+                false
+              )) &&
+            translatePreview ? (
               <div
                 className="flex min-h-40 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3"
                 data-testid="kitchen-translate-preview"

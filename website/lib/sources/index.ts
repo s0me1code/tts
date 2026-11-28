@@ -24,6 +24,8 @@ export {
   defaultOtherLanguage,
   languageFilterValue,
   languageLabel,
+  languageOrigin,
+  languageOriginForCode,
   mergeDiscoveredLanguages,
   selectableLanguages,
   sourceSupportsLanguagePicker,
@@ -61,5 +63,6 @@ export type {
   SourceAdapterConfig,
   SourceFamily,
   SourceLanguage,
+  SourceLanguageOrigin,
   SourceStatus,
 } from "./types"
