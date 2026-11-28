@@ -7,14 +7,12 @@ export function processedItemTitle(
     voiceName?: string | null
   } = {}
 ): string {
-  const dualTag = item.bilingual ? " · dual" : ""
   if (item.sourceId) {
     const source = opts.sourceName?.trim() || item.sourceId
-    if (item.chapter != null) return `${source} · ch ${item.chapter}${dualTag}`
-    return `${source}${dualTag}`
+    if (item.chapter != null) return `${source} · ch ${item.chapter}`
+    return source
   }
-  const base = opts.voiceName?.trim() || "Free text"
-  return `${base}${dualTag}`
+  return opts.voiceName?.trim() || "Free text"
 }
 
 export function formatDuration(seconds: number | null): string {

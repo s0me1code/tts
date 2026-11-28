@@ -423,9 +423,6 @@ export function YoutubeExportAside({
                   sourceId: track.sourceId,
                   savedPickId: null,
                   chapter: track.chapter,
-                  translation: null,
-                  secondaryVoiceId: null,
-                  bilingual: false,
                 },
                 {
                   sourceName: track.sourceId

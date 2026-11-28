@@ -5,6 +5,10 @@ import * as React from "react"
 import { usePinnedPlayer } from "@/components/processed/pinned-player"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import {
+  buildDualEntries,
+  type DualEntry,
+} from "@/lib/dual-reader-entries"
+import {
   fetchProcessed,
   type HelperProcessedItem,
 } from "@/lib/helper"
@@ -17,6 +21,12 @@ import { listSources } from "@/lib/sources/registry"
 import { loadUserSources } from "@/lib/sources/storage"
 import { cn } from "@/lib/utils"
 
+function finishedMs(item: HelperProcessedItem): number {
+  if (!item.finishedAt) return 0
+  const value = Date.parse(item.finishedAt)
+  return Number.isFinite(value) ? value : 0
+}
+
 export function BrowseDualReader({
   voiceNames,
 }: {
@@ -24,7 +34,7 @@ export function BrowseDualReader({
 }) {
   const { state } = useHelperStatus()
   const { openItem, item: playing } = usePinnedPlayer()
-  const [items, setItems] = React.useState<HelperProcessedItem[]>([])
+  const [entries, setEntries] = React.useState<DualEntry[]>([])
   const [loading, setLoading] = React.useState(true)
 
   const sourceNameById = React.useMemo(() => {
@@ -38,13 +48,13 @@ export function BrowseDualReader({
   const reload = React.useCallback(async () => {
     setLoading(true)
     const list = await fetchProcessed()
-    setItems((list ?? []).filter((item) => item.bilingual))
+    setEntries(buildDualEntries(list ?? []))
     setLoading(false)
   }, [])
 
   React.useEffect(() => {
     if (state !== "connected") {
-      setItems([])
+      setEntries([])
       setLoading(false)
       return
     }
@@ -58,11 +68,49 @@ export function BrowseDualReader({
     })
   }
 
-  function selectItem(item: HelperProcessedItem) {
-    openItem(item, titleFor(item), items.map((entry) => ({
-      id: entry.id,
-      title: titleFor(entry),
-    })))
+  function selectEntry(entry: DualEntry) {
+    const primaryTitle = titleFor(entry.primary)
+    const secondaryTitle = titleFor(entry.secondary)
+    openItem(entry.primary, primaryTitle, [
+      { id: entry.primary.id, title: primaryTitle },
+      { id: entry.secondary.id, title: secondaryTitle },
+    ])
+  }
+
+  function entryActive(entry: DualEntry): boolean {
+    if (!playing) return false
+    return (
+      playing.id === entry.primary.id || playing.id === entry.secondary.id
+    )
+  }
+
+  function entryTitle(entry: DualEntry): string {
+    const chapter =
+      entry.primary.chapter != null ? `ch ${entry.primary.chapter}` : "chapter"
+    const source = entry.primary.sourceId
+      ? sourceNameById.get(entry.primary.sourceId)
+      : null
+    return source ? `${source} · ${chapter}` : chapter
+  }
+
+  function entrySubtitle(entry: DualEntry): string {
+    const v1 = voiceNames[entry.primary.voiceId] ?? "L1"
+    const v2 = voiceNames[entry.secondary.voiceId] ?? "L2"
+    const when = relativeDayLabel(
+      finishedMs(entry.secondary) >= finishedMs(entry.primary)
+        ? entry.secondary.finishedAt
+        : entry.primary.finishedAt
+    )
+    return `${when} · ${v1} + ${v2}`
+  }
+
+  function entryDuration(entry: DualEntry): number | null {
+    const a = entry.primary.durationSeconds ?? 0
+    const b = entry.secondary.durationSeconds ?? 0
+    if (!entry.primary.durationSeconds && !entry.secondary.durationSeconds) {
+      return null
+    }
+    return a + b
   }
 
   return (
@@ -73,53 +121,52 @@ export function BrowseDualReader({
       <div className="flex items-baseline justify-between gap-2">
         <h1 className="font-heading text-xl font-medium">Dual-reader</h1>
         <span className="text-sm text-muted-foreground">
-          {items.length} bilingual run{items.length === 1 ? "" : "s"}
+          {entries.length} dual chapter{entries.length === 1 ? "" : "s"}
         </span>
       </div>
       <p className="text-sm text-muted-foreground">
-        Interleaved L1/L2 chapters. Open one to read both columns side by side.
+        Kitchen dual pairs (separate L1/L2 audios). Open a pair to play L1 then
+        L2 in the player queue.
       </p>
 
       {state !== "connected" ? (
         <p className="text-sm text-muted-foreground">
-          Connect the local helper to load dual-language runs.
+          Connect the local helper to load dual-language chapters.
         </p>
       ) : loading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : items.length === 0 ? (
+      ) : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No bilingual runs yet. Process a chapter in Kitchen dual language.
+          No dual chapters yet. Process a chapter in Kitchen dual language
+          (creates L1 and L2 jobs).
         </p>
       ) : (
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-border bg-card p-2">
-          {items.map((item) => {
-            const active = playing?.id === item.id
+          {entries.map((entry) => {
+            const active = entryActive(entry)
             return (
-              <li key={item.id}>
+              <li key={entry.key}>
                 <button
                   type="button"
-                  data-testid={`dual-reader-item-${item.id}`}
+                  data-testid={`dual-reader-pair-${entry.key}`}
                   className={cn(
                     "flex w-full items-start justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
                     active
                       ? "bg-primary/15 text-foreground"
                       : "hover:bg-muted/80"
                   )}
-                  onClick={() => selectItem(item)}
+                  onClick={() => selectEntry(entry)}
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-medium">
-                      {titleFor(item)}
+                      {entryTitle(entry)}
                     </span>
                     <span className="block text-sm text-muted-foreground">
-                      {relativeDayLabel(item.finishedAt)}
-                      {item.secondaryVoiceId
-                        ? ` · +${voiceNames[item.secondaryVoiceId] ?? "L2"}`
-                        : null}
+                      {entrySubtitle(entry)}
                     </span>
                   </span>
                   <span className="shrink-0 text-sm text-muted-foreground">
-                    {formatDuration(item.durationSeconds)}
+                    {formatDuration(entryDuration(entry))}
                   </span>
                 </button>
               </li>

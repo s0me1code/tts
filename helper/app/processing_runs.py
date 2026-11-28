@@ -33,17 +33,11 @@ def insert_processing_run(
     source_id: str | None = None,
     saved_pick_id: str | None = None,
     chapter: int | None = None,
-    translation: list[str] | None = None,
-    secondary_voice_id: str | None = None,
-    bilingual: bool = False,
 ) -> dict[str, Any]:
     rid = run_id or str(uuid.uuid4())
     started = started_at or _now()
     finished = finished_at if finished_at is not None else (
         _now() if status in {"succeeded", "failed", "cancelled"} else None
-    )
-    translation_json = (
-        json.dumps(translation, ensure_ascii=False) if translation is not None else None
     )
     with db() as conn:
         conn.execute(
@@ -51,9 +45,8 @@ def insert_processing_run(
             INSERT INTO processing_runs (
                 id, voice_id, model_id, word_count, duration_seconds,
                 compute_backend, device_name, status, started_at, finished_at,
-                text, audio_path, timeline_path, source_id, saved_pick_id, chapter,
-                translation, secondary_voice_id, bilingual
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                text, audio_path, timeline_path, source_id, saved_pick_id, chapter
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rid,
@@ -72,27 +65,17 @@ def insert_processing_run(
                 source_id,
                 saved_pick_id,
                 chapter,
-                translation_json,
-                secondary_voice_id,
-                1 if bilingual else 0,
             ),
         )
     return get_processing_run(rid)  # type: ignore[return-value]
 
 
 def public_run(run: dict[str, Any]) -> dict[str, Any]:
-    """Shape a DB run row for HTTP (parse translation JSON, bilingual bool)."""
+    """Shape a DB run row for HTTP (drop inert legacy bilingual columns)."""
     out = dict(run)
-    raw = out.get("translation")
-    if isinstance(raw, str) and raw.strip():
-        try:
-            parsed = json.loads(raw)
-            out["translation"] = parsed if isinstance(parsed, list) else None
-        except json.JSONDecodeError:
-            out["translation"] = None
-    elif raw is None:
-        out["translation"] = None
-    out["bilingual"] = bool(out.get("bilingual"))
+    out.pop("translation", None)
+    out.pop("secondary_voice_id", None)
+    out.pop("bilingual", None)
     return out
 
 

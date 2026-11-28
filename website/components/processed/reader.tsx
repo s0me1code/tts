@@ -17,10 +17,8 @@ import { FilterSelect } from "@/components/ui/filter-select"
 import {
   locate,
   marksByPart,
-  sideAt,
   splitPart,
   type Timeline,
-  type TimelineSide,
 } from "@/lib/timeline"
 import { cn } from "@/lib/utils"
 
@@ -37,49 +35,26 @@ function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`
 }
 
-/** Blank-line paragraphs (same unit as Google translate / bilingual synth). */
-export function splitParagraphs(text: string): string[] {
-  const parts = text.split(/\n\s*\n/)
-  return parts.length > 0 ? parts : [text]
-}
-
 function ReaderColumn({
   texts,
   timeline,
-  side,
   currentTime,
   onSeek,
-  label,
 }: {
   texts: readonly string[]
   timeline: Timeline
-  side?: TimelineSide
   currentTime: number
   onSeek: (markIndex: number) => void
-  label?: string
 }) {
   const position = locate(timeline, currentTime)
-  const groups = marksByPart(timeline, side)
-  const mark = position.mark >= 0 ? timeline.marks[position.mark] : undefined
-  const activeSide = sideAt(timeline, currentTime)
-  const activeMark =
-    mark && (side === undefined || mark.side === side) ? position.mark : -1
-  const speaking = side !== undefined && activeSide === side
+  const groups = marksByPart(timeline)
+  const activeMark = position.mark
 
   return (
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
-      aria-label={label}
-      data-testid={side ? `reader-column-${side}` : "reader-column"}
+      data-testid="reader-column"
     >
-      {label ? (
-        <h3 className="shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          {label}
-          {speaking ? (
-            <span className="ml-2 text-primary normal-case">speaking</span>
-          ) : null}
-        </h3>
-      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 text-base leading-relaxed">
           {texts.map((text, partIndex) => {
@@ -89,16 +64,7 @@ function ReaderColumn({
                 ? splitPart(text, indices, timeline.marks)
                 : [{ text, mark: null as number | null }]
             return (
-              <p
-                key={partIndex}
-                className={cn(
-                  "whitespace-pre-wrap",
-                  position.part === partIndex && speaking && "opacity-100",
-                  position.part === partIndex && !speaking && side
-                    ? "opacity-80"
-                    : null
-                )}
-              >
+              <p key={partIndex} className="whitespace-pre-wrap">
                 {runs.map((run, index) =>
                   run.mark == null ? (
                     <span key={`plain-${partIndex}-${index}`}>{run.text}</span>
@@ -140,13 +106,11 @@ export function ProcessedReader({
     timeline,
     chromeCollapsed,
     playbackRate,
-    secondaryPlaybackRate,
     playing,
     currentTime,
     duration,
     setChromeCollapsed,
     setPlaybackRate,
-    setSecondaryPlaybackRate,
     togglePlay,
     seek,
     close,
@@ -154,15 +118,6 @@ export function ProcessedReader({
   } = useProcessedPlayer()
 
   if (!item) return null
-
-  const dual =
-    Boolean(item.bilingual) &&
-    Boolean(timeline?.sentences?.length) &&
-    Array.isArray(item.translation) &&
-    item.translation.length > 0
-
-  const primaryTexts = dual ? splitParagraphs(item.text) : [item.text]
-  const secondaryTexts = dual ? (item.translation ?? []) : []
 
   function seekToMark(markIndex: number) {
     if (!timeline) return
@@ -179,7 +134,6 @@ export function ProcessedReader({
         layout === "page" && "rounded-xl border border-border bg-card"
       )}
       data-testid="processed-reader"
-      data-dual={dual ? "true" : undefined}
     >
       {!chromeCollapsed ? (
         <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3">
@@ -239,7 +193,7 @@ export function ProcessedReader({
               onChange={(event) => seek(Number(event.target.value))}
             />
             <FilterSelect
-              aria-label={dual ? "Primary speed" : "Speed"}
+              aria-label="Speed"
               data-testid="reader-speed"
               size="sm"
               className="w-auto"
@@ -247,19 +201,6 @@ export function ProcessedReader({
               onValueChange={(next) => setPlaybackRate(Number(next))}
               options={SPEED_OPTIONS}
             />
-            {dual ? (
-              <FilterSelect
-                aria-label="Secondary speed"
-                data-testid="reader-speed-secondary"
-                size="sm"
-                className="w-auto"
-                value={String(secondaryPlaybackRate)}
-                onValueChange={(next) =>
-                  setSecondaryPlaybackRate(Number(next))
-                }
-                options={SPEED_OPTIONS}
-              />
-            ) : null}
           </div>
 
           {showOpenDetail && layout === "aside" ? (
@@ -292,7 +233,7 @@ export function ProcessedReader({
             {title}
           </span>
           <FilterSelect
-            aria-label={dual ? "Primary speed" : "Speed"}
+            aria-label="Speed"
             size="sm"
             className="w-auto"
             value={String(playbackRate)}
@@ -311,39 +252,18 @@ export function ProcessedReader({
         </div>
       )}
 
-      {timeline && dual ? (
-        <div className="flex min-h-0 flex-1 gap-4 overflow-hidden px-4 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-base leading-relaxed text-foreground">
+        {timeline ? (
           <ReaderColumn
-            texts={primaryTexts}
+            texts={[item.text]}
             timeline={timeline}
-            side="primary"
             currentTime={currentTime}
             onSeek={seekToMark}
-            label="Primary"
           />
-          <ReaderColumn
-            texts={secondaryTexts}
-            timeline={timeline}
-            side="secondary"
-            currentTime={currentTime}
-            onSeek={seekToMark}
-            label="Secondary"
-          />
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-base leading-relaxed text-foreground">
-          {timeline ? (
-            <ReaderColumn
-              texts={primaryTexts}
-              timeline={timeline}
-              currentTime={currentTime}
-              onSeek={seekToMark}
-            />
-          ) : (
-            <p className="whitespace-pre-wrap text-foreground/90">{item.text}</p>
-          )}
-        </div>
-      )}
+        ) : (
+          <p className="whitespace-pre-wrap text-foreground/90">{item.text}</p>
+        )}
+      </div>
     </div>
   )
 }

@@ -1,7 +1,4 @@
-/** Read-along timeline (adapted from 2026/tts; supports dual-language sides). */
-
-/** Which text a dual-language mark points into. */
-export type TimelineSide = "primary" | "secondary"
+/** Read-along timeline for processed mono audio. */
 
 export type TimelineMark = {
   part: number
@@ -9,29 +6,12 @@ export type TimelineMark = {
   end: number
   charStart: number | null
   charEnd: number | null
-  /** Dual-language runs only; offsets are into that side's text. */
-  side?: TimelineSide
-  /** Dual-language runs only; index into `Timeline.sentences`. */
-  sentence?: number
-}
-
-type CharRange = { charStart: number; charEnd: number }
-
-/** A paragraph and its translation, spoken one after the other. */
-export type TimelineSentence = {
-  part: number
-  start: number
-  end: number
-  primary: CharRange
-  secondary: CharRange
 }
 
 export type Timeline = {
   granularity: "word" | "sentence"
   parts: { start: number; end: number }[]
   marks: TimelineMark[]
-  /** Present when the run is read in two languages. */
-  sentences?: TimelineSentence[]
 }
 
 export type ReadAlongPosition = { part: number; mark: number }
@@ -70,24 +50,11 @@ export function locate(timeline: Timeline, time: number): ReadAlongPosition {
   return { part, mark: inPart ? mark : -1 }
 }
 
-/** Which language a dual-language run is reading at `time`. */
-export function sideAt(
-  timeline: Timeline,
-  time: number
-): TimelineSide | undefined {
-  return timeline.marks[lastStartedAt(timeline.marks, time)]?.side
-}
-
-/** Global mark indices grouped by part; with `side`, only that side's marks. */
-export function marksByPart(
-  timeline: Timeline,
-  side?: TimelineSide
-): number[][] {
+/** Global mark indices grouped by part. */
+export function marksByPart(timeline: Timeline): number[][] {
   const groups: number[][] = timeline.parts.map(() => [])
   timeline.marks.forEach((mark, index) => {
-    if (side === undefined || mark.side === side) {
-      groups[mark.part]?.push(index)
-    }
+    groups[mark.part]?.push(index)
   })
   return groups
 }
@@ -123,15 +90,6 @@ export function splitPart(
   return runs
 }
 
-function parseCharRange(raw: unknown): CharRange | null {
-  if (typeof raw !== "object" || raw === null) return null
-  const r = raw as Record<string, unknown>
-  if (typeof r.charStart !== "number" || typeof r.charEnd !== "number") {
-    return null
-  }
-  return { charStart: r.charStart, charEnd: r.charEnd }
-}
-
 export function parseTimeline(raw: unknown): Timeline | null {
   if (typeof raw !== "object" || raw === null) return null
   const r = raw as Record<string, unknown>
@@ -155,47 +113,13 @@ export function parseTimeline(raw: unknown): Timeline | null {
     ) {
       return null
     }
-    const entry: TimelineMark = {
+    marks.push({
       part: m.part,
       start: m.start,
       end: m.end,
       charStart: typeof m.charStart === "number" ? m.charStart : null,
       charEnd: typeof m.charEnd === "number" ? m.charEnd : null,
-    }
-    if (m.side === "primary" || m.side === "secondary") {
-      entry.side = m.side
-    }
-    if (typeof m.sentence === "number") {
-      entry.sentence = m.sentence
-    }
-    marks.push(entry)
+    })
   }
-  const timeline: Timeline = { granularity: r.granularity, parts, marks }
-  if (Array.isArray(r.sentences)) {
-    const sentences: TimelineSentence[] = []
-    for (const sentence of r.sentences) {
-      if (typeof sentence !== "object" || sentence === null) return null
-      const s = sentence as Record<string, unknown>
-      const primary = parseCharRange(s.primary)
-      const secondary = parseCharRange(s.secondary)
-      if (
-        typeof s.part !== "number" ||
-        typeof s.start !== "number" ||
-        typeof s.end !== "number" ||
-        !primary ||
-        !secondary
-      ) {
-        return null
-      }
-      sentences.push({
-        part: s.part,
-        start: s.start,
-        end: s.end,
-        primary,
-        secondary,
-      })
-    }
-    timeline.sentences = sentences
-  }
-  return timeline
+  return { granularity: r.granularity, parts, marks }
 }

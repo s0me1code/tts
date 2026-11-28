@@ -579,12 +579,6 @@ export async function createHelperJob(input: {
   chapter?: number | null
   playlistId?: string | null
   wordTimestamps?: boolean
-  bilingual?: boolean
-  secondaryVoiceId?: string | null
-  secondaryEngineVoiceId?: string | null
-  secondaryModelId?: string | null
-  secondaryText?: string | null
-  translateTo?: string | null
 }): Promise<{ ok: true; job: HelperJob } | { ok: false; error: string }> {
   try {
     const res = await fetch(`${HELPER_BASE_URL}/jobs`, {
@@ -600,12 +594,6 @@ export async function createHelperJob(input: {
         chapter: input.chapter ?? null,
         playlist_id: input.playlistId ?? null,
         word_timestamps: input.wordTimestamps ?? false,
-        bilingual: input.bilingual ?? false,
-        secondary_voice_id: input.secondaryVoiceId ?? null,
-        secondary_engine_voice_id: input.secondaryEngineVoiceId ?? null,
-        secondary_model_id: input.secondaryModelId ?? null,
-        secondary_text: input.secondaryText ?? null,
-        translate_to: input.translateTo ?? null,
       }),
     })
     if (!res.ok) {
@@ -781,10 +769,6 @@ export type HelperProcessedItem = {
   sourceId: string | null
   savedPickId: string | null
   chapter: number | null
-  /** Dual-language: L2 paragraph texts aligned with blank-line L1 parts. */
-  translation: string[] | null
-  secondaryVoiceId: string | null
-  bilingual: boolean
 }
 
 export type HelperPlaylist = {
@@ -815,27 +799,6 @@ function parseProcessed(raw: unknown): HelperProcessedItem | null {
   const r = raw as Record<string, unknown>
   if (typeof r.id !== "string") return null
   if (typeof r.audio_path !== "string" || !r.audio_path) return null
-  let translation: string[] | null = null
-  if (Array.isArray(r.translation)) {
-    translation = r.translation.filter(
-      (part): part is string => typeof part === "string"
-    )
-  } else if (typeof r.translation === "string" && r.translation.trim()) {
-    try {
-      const parsed: unknown = JSON.parse(r.translation)
-      if (Array.isArray(parsed)) {
-        translation = parsed.filter(
-          (part): part is string => typeof part === "string"
-        )
-      }
-    } catch {
-      translation = null
-    }
-  }
-  const bilingual =
-    r.bilingual === true ||
-    r.bilingual === 1 ||
-    (translation != null && translation.some((part) => part.trim().length > 0))
   return {
     id: r.id,
     text: typeof r.text === "string" ? r.text : "",
@@ -853,10 +816,6 @@ function parseProcessed(raw: unknown): HelperProcessedItem | null {
     sourceId: typeof r.source_id === "string" ? r.source_id : null,
     savedPickId: typeof r.saved_pick_id === "string" ? r.saved_pick_id : null,
     chapter: typeof r.chapter === "number" ? r.chapter : null,
-    translation,
-    secondaryVoiceId:
-      typeof r.secondary_voice_id === "string" ? r.secondary_voice_id : null,
-    bilingual,
   }
 }
 

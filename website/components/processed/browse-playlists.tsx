@@ -140,9 +140,6 @@ export function BrowsePlaylists({
         sourceId: track.sourceId,
         savedPickId: null,
         chapter: track.chapter,
-        translation: null,
-        secondaryVoiceId: null,
-        bilingual: false,
       },
       {
         sourceName: track.sourceId
@@ -560,9 +557,6 @@ function PlaylistEditorAside({
                       sourceId: track.sourceId,
                       savedPickId: null,
                       chapter: track.chapter,
-                      translation: null,
-                      secondaryVoiceId: null,
-                      bilingual: false,
                     },
                     {
                       sourceName: track.sourceId

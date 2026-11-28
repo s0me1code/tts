@@ -99,12 +99,6 @@ class JobBody(BaseModel):
     chapter: int | None = None
     playlist_id: str | None = None
     word_timestamps: bool = False
-    bilingual: bool = False
-    secondary_voice_id: str | None = None
-    secondary_engine_voice_id: str | None = None
-    secondary_model_id: str | None = None
-    secondary_text: str | None = None
-    translate_to: str | None = None
 
 
 class ContentSearchBody(BaseModel):
@@ -275,12 +269,6 @@ def jobs_create(body: JobBody) -> dict:
             chapter=body.chapter,
             playlist_id=body.playlist_id,
             word_timestamps=body.word_timestamps,
-            bilingual=body.bilingual,
-            secondary_voice_id=body.secondary_voice_id,
-            secondary_engine_voice_id=body.secondary_engine_voice_id,
-            secondary_model_id=body.secondary_model_id,
-            secondary_text=body.secondary_text,
-            translate_to=body.translate_to,
         )
     except JobValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
