@@ -400,8 +400,8 @@ export function KitchenBoard({
   >(null)
   /** Dual L2 via helper Google Translate (default on). */
   const [useGoogleTranslate, setUseGoogleTranslate] = React.useState(true)
-  /** Qwen word-level timeline via ForcedAligner (default off). */
-  const [wordTimestamps, setWordTimestamps] = React.useState(false)
+  /** Qwen word-level timeline via ForcedAligner (default on). */
+  const [wordTimestamps, setWordTimestamps] = React.useState(true)
   const [dualSkipPrompt, setDualSkipPrompt] =
     React.useState<DualSkipPrompt | null>(null)
   const [chapterDupPrompt, setChapterDupPrompt] =
@@ -812,20 +812,31 @@ export function KitchenBoard({
     })
   }, [hydrated, voices, primaryLanguageCode])
 
+  // Drop L2 only for catalog / language / collection mismatch — never because
+  // installedVoices is temporarily empty (that previously wiped + persisted null).
   React.useEffect(() => {
     if (!hydrated || !secondaryVoiceId) return
-    // installedVoices is [] until the helper reports models — do not wipe
-    // a restored L2 pick during that window or it gets persisted as null.
-    if (modelsLoading || state !== "connected") return
-    if (!secondaryUsableVoices.some((v) => v.id === secondaryVoiceId)) {
+    const voice = voices.find((v) => v.id === secondaryVoiceId)
+    if (
+      !voice ||
+      !voiceMatchesSourceLanguage(voiceLanguage(voice), secondaryLanguageCode)
+    ) {
+      setSecondaryVoiceId(null)
+      return
+    }
+    if (
+      secondaryCollectionId &&
+      !(membershipByVoiceId[voice.id] ?? []).includes(secondaryCollectionId)
+    ) {
       setSecondaryVoiceId(null)
     }
   }, [
     hydrated,
     secondaryVoiceId,
-    secondaryUsableVoices,
-    modelsLoading,
-    state,
+    voices,
+    secondaryLanguageCode,
+    secondaryCollectionId,
+    membershipByVoiceId,
   ])
 
   function enableDualLanguage(next: boolean) {
@@ -2148,6 +2159,18 @@ export function KitchenBoard({
             </div>
           ) : null}
         </div>
+        <label
+          className="flex cursor-pointer items-center gap-2 text-sm"
+          data-testid="kitchen-word-timestamps"
+        >
+          <Checkbox
+            checked={wordTimestamps}
+            onCheckedChange={(checked) =>
+              setWordTimestamps(checked === true)
+            }
+          />
+          <span>Word-level timeline (ForcedAligner)</span>
+        </label>
         {alignerNeeded ? (
           <div
             className="rounded-lg border border-border bg-muted/40 p-3"
@@ -2173,20 +2196,6 @@ export function KitchenBoard({
                 : `Install ${QWEN_ALIGNER_MODEL.name}`}
             </Button>
           </div>
-        ) : null}
-        {usesQwenVoice ? (
-          <label
-            className="flex cursor-pointer items-center gap-2 text-sm"
-            data-testid="kitchen-word-timestamps"
-          >
-            <Checkbox
-              checked={wordTimestamps}
-              onCheckedChange={(checked) =>
-                setWordTimestamps(checked === true)
-              }
-            />
-            <span>Word-level timeline (ForcedAligner)</span>
-          </label>
         ) : null}
       </section>
 
