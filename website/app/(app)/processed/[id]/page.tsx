@@ -31,6 +31,7 @@ export default function ProcessedDetailPage() {
   const {
     item,
     title,
+    dualPair,
     ensureDetailItem,
     close,
   } = useProcessedPlayer()
@@ -57,14 +58,33 @@ export default function ProcessedDetailPage() {
     [sourceNameById]
   )
 
-  const crumbTitle =
-    item?.id === runId ? title || titleFor(item) : null
+  const dualActive =
+    dualPair != null &&
+    (dualPair.primary.id === runId || dualPair.secondary.id === runId)
+
+  const detailItem = dualActive
+    ? dualPair.primary.id === runId
+      ? dualPair.primary
+      : dualPair.secondary
+    : item?.id === runId
+      ? item
+      : null
+
+  const crumbTitle = dualActive
+    ? dualPair.primaryTitle
+    : detailItem
+      ? title || titleFor(detailItem)
+      : null
   useSetBreadcrumbPage(crumbTitle)
 
   React.useEffect(() => {
     if (state !== "connected" || !runId) return
+    if (dualActive) {
+      setLoading(false)
+      void fetchPlaylists().then((lists) => setPlaylists(lists ?? []))
+      return
+    }
     let cancelled = false
-    // Already playing this run in the aside → reuse; avoid loading flash.
     if (item?.id !== runId) setLoading(true)
     else setLoading(false)
     void Promise.all([
@@ -81,11 +101,11 @@ export default function ProcessedDetailPage() {
     }
     // intentionally omit `item` — only react to route/helper, reuse via ensureDetailItem
     // eslint-disable-next-line react-hooks/exhaustive-deps -- item read once for reuse flash
-  }, [runId, state, ensureDetailItem, titleFor])
+  }, [runId, state, ensureDetailItem, titleFor, dualActive])
 
   React.useEffect(() => {
-    if (!creatingPlaylist || !item || item.id !== runId) return
-    const trackId = item.id
+    if (!creatingPlaylist || !detailItem || detailItem.id !== runId) return
+    const trackId = detailItem.id
     setAside(
       <NewPlaylistAside
         onClose={() => setCreatingPlaylist(false)}
@@ -101,7 +121,7 @@ export default function ProcessedDetailPage() {
       />
     )
     return () => setAside(null)
-  }, [creatingPlaylist, item, runId, setAside])
+  }, [creatingPlaylist, detailItem, runId, setAside])
 
   if (state !== "connected" && state !== "checking") {
     return (
@@ -111,7 +131,7 @@ export default function ProcessedDetailPage() {
     )
   }
 
-  if (!item || item.id !== runId) {
+  if (!detailItem) {
     return (
       <p className="text-base text-muted-foreground">
         {error ?? (loading ? "Loading…" : "Processed item not found")}
@@ -128,62 +148,79 @@ export default function ProcessedDetailPage() {
         />
       </div>
 
-      <section className="rounded-xl border border-border p-4">
-        <h2 className="font-heading text-base font-medium">Details</h2>
-        <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-          <div>
-            <dt className="text-muted-foreground">Model</dt>
-            <dd>{item.modelId || "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Voice id</dt>
-            <dd>{item.voiceId || "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Words</dt>
-            <dd>{item.wordCount}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Device</dt>
-            <dd>
-              {item.deviceName ?? "—"}
-              {item.computeBackend ? ` (${item.computeBackend})` : ""}
-            </dd>
-          </div>
-        </dl>
+      {!dualActive ? (
+        <section className="rounded-xl border border-border p-4">
+          <h2 className="font-heading text-base font-medium">Details</h2>
+          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">Model</dt>
+              <dd>{detailItem.modelId || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Voice id</dt>
+              <dd>{detailItem.voiceId || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Words</dt>
+              <dd>{detailItem.wordCount}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Device</dt>
+              <dd>
+                {detailItem.deviceName ?? "—"}
+                {detailItem.computeBackend
+                  ? ` (${detailItem.computeBackend})`
+                  : ""}
+              </dd>
+            </div>
+          </dl>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <AddToPlaylistSelect
-            playlists={playlists}
-            size="default"
-            onAdd={(playlistId) => {
-              void addToPlaylist(playlistId, item.id).then((result) => {
-                if (!result.ok) setError(result.error)
-              })
-            }}
-            onCreateNew={() => {
-              setError(null)
-              setCreatingPlaylist(true)
-            }}
-          />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <AddToPlaylistSelect
+              playlists={playlists}
+              size="default"
+              onAdd={(playlistId) => {
+                void addToPlaylist(playlistId, detailItem.id).then((result) => {
+                  if (!result.ok) setError(result.error)
+                })
+              }}
+              onCreateNew={() => {
+                setError(null)
+                setCreatingPlaylist(true)
+              }}
+            />
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                void deleteProcessed(detailItem.id).then((result) => {
+                  if (!result.ok) setError(result.error)
+                  else {
+                    close()
+                    router.push("/processed")
+                  }
+                })
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+          {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
+        </section>
+      ) : (
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            variant="destructive"
+            variant="outline"
             onClick={() => {
-              void deleteProcessed(item.id).then((result) => {
-                if (!result.ok) setError(result.error)
-                else {
-                  close()
-                  router.push("/processed")
-                }
-              })
+              close()
+              router.push("/processed/dual-reader")
             }}
           >
-            Delete
+            Back to Dual-reader
           </Button>
         </div>
-        {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
-      </section>
+      )}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useRouter } from "next/navigation"
 
 import { usePinnedPlayer } from "@/components/processed/pinned-player"
 import { useHelperStatus } from "@/hooks/use-helper-status"
@@ -32,8 +33,9 @@ export function BrowseDualReader({
 }: {
   voiceNames: Record<string, string>
 }) {
+  const router = useRouter()
   const { state } = useHelperStatus()
-  const { openItem, item: playing } = usePinnedPlayer()
+  const { openDualPair, dualPair, item: playing } = usePinnedPlayer()
   const [entries, setEntries] = React.useState<DualEntry[]>([])
   const [loading, setLoading] = React.useState(true)
 
@@ -69,15 +71,20 @@ export function BrowseDualReader({
   }
 
   function selectEntry(entry: DualEntry) {
-    const primaryTitle = titleFor(entry.primary)
-    const secondaryTitle = titleFor(entry.secondary)
-    openItem(entry.primary, primaryTitle, [
-      { id: entry.primary.id, title: primaryTitle },
-      { id: entry.secondary.id, title: secondaryTitle },
-    ])
+    openDualPair(entry.primary, entry.secondary, {
+      primary: titleFor(entry.primary),
+      secondary: titleFor(entry.secondary),
+    })
+    router.push(`/processed/${entry.primary.id}`)
   }
 
   function entryActive(entry: DualEntry): boolean {
+    if (dualPair) {
+      return (
+        dualPair.primary.id === entry.primary.id &&
+        dualPair.secondary.id === entry.secondary.id
+      )
+    }
     if (!playing) return false
     return (
       playing.id === entry.primary.id || playing.id === entry.secondary.id
@@ -125,8 +132,8 @@ export function BrowseDualReader({
         </span>
       </div>
       <p className="text-sm text-muted-foreground">
-        Kitchen dual pairs (separate L1/L2 audios). Open a pair to play L1 then
-        L2 in the player queue.
+        Kitchen dual pairs. Open a chapter for the full dual reader (L1 and L2
+        side by side, each paragraph in L1 then L2).
       </p>
 
       {state !== "connected" ? (
