@@ -91,3 +91,31 @@ export function translateTargetForLanguageCode(
   if (!languageCode) return null
   return TRANSLATE_TARGET_BY_CODE[languageCode] ?? null
 }
+
+/**
+ * Keep the current L2 code when it is still valid and distinct from L1;
+ * otherwise pick the first non-L1 option from the active pool.
+ * Dual enable / pick changes must not clobber a user-chosen L2 (e.g. de → zh).
+ */
+export function keepOrDefaultSecondaryLanguageCode(options: {
+  current: string | null
+  primaryCode: string
+  googleTranslate: boolean
+  siteLanguages?: SourceLanguage[] | null
+}): string | null {
+  const { current, primaryCode, googleTranslate, siteLanguages } = options
+  const pool = googleTranslate
+    ? GOOGLE_TRANSLATE_LANGUAGE_OPTIONS
+    : siteLanguages && siteLanguages.length > 0
+      ? siteLanguages
+      : PASTE_LANGUAGE_OPTIONS
+
+  if (
+    current &&
+    current !== primaryCode &&
+    pool.some((l) => l.code === current)
+  ) {
+    return current
+  }
+  return pool.find((l) => l.code !== primaryCode)?.code ?? null
+}

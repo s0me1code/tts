@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   GOOGLE_TRANSLATE_LANGUAGE_OPTIONS,
   PASTE_LANGUAGE_OPTIONS,
+  keepOrDefaultSecondaryLanguageCode,
   translateTargetForLanguageCode,
   voiceMatchesSourceLanguage,
   voiceTagsForSourceLanguage,
@@ -47,5 +48,29 @@ describe("kitchen voice language", () => {
     )
     expect(voiceTagsForSourceLanguage("de")).toEqual(["German"])
     expect(voiceMatchesSourceLanguage("German", "de")).toBe(true)
+  })
+
+  it("keeps a valid L2 instead of resetting to the default other language", () => {
+    expect(
+      keepOrDefaultSecondaryLanguageCode({
+        current: "de",
+        primaryCode: "en",
+        googleTranslate: true,
+      })
+    ).toBe("de")
+    expect(
+      keepOrDefaultSecondaryLanguageCode({
+        current: null,
+        primaryCode: "en",
+        googleTranslate: true,
+      })
+    ).toBe("zh")
+    expect(
+      keepOrDefaultSecondaryLanguageCode({
+        current: "en",
+        primaryCode: "en",
+        googleTranslate: true,
+      })
+    ).toBe("zh")
   })
 })

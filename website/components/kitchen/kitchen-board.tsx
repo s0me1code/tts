@@ -81,6 +81,7 @@ import {
 import {
   GOOGLE_TRANSLATE_LANGUAGE_OPTIONS,
   PASTE_LANGUAGE_OPTIONS,
+  keepOrDefaultSecondaryLanguageCode,
   voiceMatchesSourceLanguage,
 } from "@/lib/kitchen-voice-language"
 import { processedItemTitle } from "@/lib/processed-title"
@@ -274,6 +275,8 @@ export function KitchenBoard({
   const [savedPicks, setSavedPicks] = React.useState<SavedPick[]>([])
   const [playlists, setPlaylists] = React.useState<HelperPlaylist[]>([])
   const [hydrated, setHydrated] = React.useState(false)
+  /** Skip the first post-hydrate save so defaults never overwrite localStorage. */
+  const skipNextPersistRef = React.useRef(true)
   const [selectedPickId, setSelectedPickId] = React.useState<string | null>(
     null
   )
@@ -494,6 +497,7 @@ export function KitchenBoard({
     setSelectedPickId(pickOk ? session.selectedPickId : null)
 
     setSelectedPlaylistId(session.selectedPlaylistId)
+    skipNextPersistRef.current = true
     setHydrated(true)
     // Resume once on mount; later changes persist via saveKitchenSession.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount hydrate
@@ -550,6 +554,10 @@ export function KitchenBoard({
 
   React.useEffect(() => {
     if (!hydrated) return
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false
+      return
+    }
     saveKitchenSession({
       selectedVoiceIds,
       secondaryVoiceId,
@@ -650,10 +658,19 @@ export function KitchenBoard({
 
   React.useEffect(() => {
     if (!hydrated || !secondaryVoiceId) return
+    // installedVoices is [] until the helper reports models — do not wipe
+    // a restored L2 pick during that window or it gets persisted as null.
+    if (modelsLoading || state !== "connected") return
     if (!secondaryUsableVoices.some((v) => v.id === secondaryVoiceId)) {
       setSecondaryVoiceId(null)
     }
-  }, [hydrated, secondaryVoiceId, secondaryUsableVoices])
+  }, [
+    hydrated,
+    secondaryVoiceId,
+    secondaryUsableVoices,
+    modelsLoading,
+    state,
+  ])
 
   function enableDualLanguage(next: boolean) {
     setDualLanguage(next)
@@ -671,10 +688,13 @@ export function KitchenBoard({
       setSecondarySourceMode("paste")
       const l1 = primaryLanguageCode ?? "en"
       setPrimaryLanguageCode(l1)
-      const other =
-        GOOGLE_TRANSLATE_LANGUAGE_OPTIONS.find((l) => l.code !== l1)?.code ??
-        "zh"
-      setSecondaryLanguageCode(other)
+      setSecondaryLanguageCode(
+        keepOrDefaultSecondaryLanguageCode({
+          current: secondaryLanguageCode,
+          primaryCode: l1,
+          googleTranslate: true,
+        })
+      )
       return
     }
     if (selectedPickSite && sourceSupportsLanguagePicker(selectedPickSite)) {
@@ -686,12 +706,14 @@ export function KitchenBoard({
           ? primaryLanguageCode
           : defaultLanguageCode(selectedPickSite)
       setPrimaryLanguageCode(l1)
-      const other =
-        GOOGLE_TRANSLATE_LANGUAGE_OPTIONS.find((l) => l.code !== l1)?.code ??
-        defaultOtherLanguage(selectedPickSite, l1)?.code ??
-        null
       setSecondarySourceMode("source")
-      setSecondaryLanguageCode(other)
+      setSecondaryLanguageCode(
+        keepOrDefaultSecondaryLanguageCode({
+          current: secondaryLanguageCode,
+          primaryCode: l1,
+          googleTranslate: true,
+        })
+      )
     }
   }
 
@@ -839,8 +861,14 @@ export function KitchenBoard({
                     : defaultLanguageCode(site)
                 setPrimaryLanguageCode(code)
                 if (dualLanguage) {
-                  const other = defaultOtherLanguage(site, code)
-                  setSecondaryLanguageCode(other?.code ?? null)
+                  setSecondaryLanguageCode(
+                    keepOrDefaultSecondaryLanguageCode({
+                      current: secondaryLanguageCode,
+                      primaryCode: code,
+                      googleTranslate: useGoogleTranslate,
+                      siteLanguages: langs,
+                    })
+                  )
                   setSecondarySourceMode("source")
                 }
               }
@@ -2210,8 +2238,14 @@ export function KitchenBoard({
                                 dualLanguage &&
                                 sourceSupportsLanguagePicker(site)
                               ) {
-                                const other = defaultOtherLanguage(site, code)
-                                setSecondaryLanguageCode(other?.code ?? null)
+                                setSecondaryLanguageCode(
+                                  keepOrDefaultSecondaryLanguageCode({
+                                    current: secondaryLanguageCode,
+                                    primaryCode: code,
+                                    googleTranslate: useGoogleTranslate,
+                                    siteLanguages: langs,
+                                  })
+                                )
                                 setSecondarySourceMode("source")
                               }
                             }
