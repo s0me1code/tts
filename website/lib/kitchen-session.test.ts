@@ -42,6 +42,8 @@ describe("kitchen-session", () => {
       primaryLanguageCode: null,
       secondaryLanguageCode: null,
       useGoogleTranslate: true,
+      chapterFrom: null,
+      chapterTo: null,
     })
   })
 
@@ -60,6 +62,8 @@ describe("kitchen-session", () => {
       primaryLanguageCode: "en",
       secondaryLanguageCode: "zh",
       useGoogleTranslate: false,
+      chapterFrom: 12,
+      chapterTo: 18,
     })
     expect(loadKitchenSession()).toEqual({
       selectedVoiceIds: ["voice-1"],
@@ -75,7 +79,22 @@ describe("kitchen-session", () => {
       primaryLanguageCode: "en",
       secondaryLanguageCode: "zh",
       useGoogleTranslate: false,
+      chapterFrom: 12,
+      chapterTo: 18,
     })
+  })
+
+  it("leaves chapter range null for older sessions", () => {
+    localStorage.setItem(
+      "tts.kitchen-session.v1",
+      JSON.stringify({
+        selectedVoiceIds: ["v"],
+        selectedPickId: "p",
+      })
+    )
+    const session = loadKitchenSession()
+    expect(session.chapterFrom).toBeNull()
+    expect(session.chapterTo).toBeNull()
   })
 
   it("infers mixVoices from multi-select when key is missing", () => {

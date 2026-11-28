@@ -277,6 +277,8 @@ export function KitchenBoard({
   const [hydrated, setHydrated] = React.useState(false)
   /** Skip the first post-hydrate save so defaults never overwrite localStorage. */
   const skipNextPersistRef = React.useRef(true)
+  /** After hydrate, skip one auto chapter reset for this pick id. */
+  const resumeChapterPickIdRef = React.useRef<string | null>(null)
   const [selectedPickId, setSelectedPickId] = React.useState<string | null>(
     null
   )
@@ -497,6 +499,21 @@ export function KitchenBoard({
     setSelectedPickId(pickOk ? session.selectedPickId : null)
 
     setSelectedPlaylistId(session.selectedPlaylistId)
+
+    if (
+      pickOk &&
+      session.chapterFrom != null &&
+      session.chapterTo != null
+    ) {
+      const from = session.chapterFrom
+      const to = Math.max(from, session.chapterTo)
+      setChapterFrom(from)
+      setChapterTo(to)
+      resumeChapterPickIdRef.current = session.selectedPickId
+    } else {
+      resumeChapterPickIdRef.current = null
+    }
+
     skipNextPersistRef.current = true
     setHydrated(true)
     // Resume once on mount; later changes persist via saveKitchenSession.
@@ -572,6 +589,8 @@ export function KitchenBoard({
       primaryLanguageCode,
       secondaryLanguageCode,
       useGoogleTranslate,
+      chapterFrom,
+      chapterTo,
     })
   }, [
     hydrated,
@@ -588,6 +607,8 @@ export function KitchenBoard({
     primaryLanguageCode,
     secondaryLanguageCode,
     useGoogleTranslate,
+    chapterFrom,
+    chapterTo,
   ])
 
   function togglePrimaryVoice(voiceId: string) {
@@ -766,6 +787,12 @@ export function KitchenBoard({
 
   React.useEffect(() => {
     if (!selectedPick) return
+    // Keep hydrated From/To for this pick once; later pick/progress changes
+    // still snap to lastChapter + 1.
+    if (resumeChapterPickIdRef.current === selectedPick.id) {
+      resumeChapterPickIdRef.current = null
+      return
+    }
     const next = Math.max(1, selectedPick.lastChapter + 1)
     setChapterFrom(next)
     setChapterTo(next)
