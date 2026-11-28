@@ -5,9 +5,11 @@ import {
   defaultLanguageCode,
   defaultOtherLanguage,
   languageFilterValue,
+  mergeDiscoveredLanguages,
   selectableLanguages,
   sourceSupportsLanguagePicker,
 } from "./languages"
+import type { SourceLanguage } from "./types"
 
 describe("source languages", () => {
   const phoenix = BUILTIN_SOURCES.find((s) => s.id === "novel-phoenix")!
@@ -35,5 +37,44 @@ describe("source languages", () => {
   it("resolves Phoenix country filter values", () => {
     expect(languageFilterValue(phoenix, "en")).toBe("4")
     expect(languageFilterValue(phoenix, "zh")).toBe("1")
+  })
+})
+
+describe("mergeDiscoveredLanguages", () => {
+  const current: SourceLanguage[] = [
+    { code: "en", label: "English", filterValue: "4" },
+    { code: "zh", label: "Chinese", filterValue: "1" },
+    { code: "ja", label: "Japanese", filterValue: "3" },
+  ]
+
+  const discovered = [
+    { code: "en", label: "English" },
+    { code: "zh", label: "Chinese (Simplified)" },
+    { code: "de", label: "German" },
+    { code: "af", label: "Afrikaans" },
+  ]
+
+  it("adds selected langs without clobbering filterValue", () => {
+    const next = mergeDiscoveredLanguages(
+      current,
+      discovered,
+      new Set(["zh", "de", "af"])
+    )
+    expect(next.find((l) => l.code === "zh")).toEqual({
+      code: "zh",
+      label: "Chinese",
+      filterValue: "1",
+    })
+    expect(next.map((l) => l.code)).toEqual(["en", "zh", "ja", "de", "af"])
+    expect(next.find((l) => l.code === "de")).toEqual({
+      code: "de",
+      label: "German",
+    })
+  })
+
+  it("returns a copy when nothing is selected", () => {
+    const next = mergeDiscoveredLanguages(current, discovered, [])
+    expect(next).toEqual(current)
+    expect(next).not.toBe(current)
   })
 })

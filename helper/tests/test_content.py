@@ -5,7 +5,11 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from app.content import ContentError, fetch_chapter, search_novels
+from app.content import ContentError, fetch_chapter, fetch_languages, search_novels
+from app.content.scrape_adapter import (
+    normalize_langselector_code,
+    parse_langselector,
+)
 from app.content.urls import (
     build_api_chapter_url,
     build_scrape_chapter_url,
@@ -149,6 +153,90 @@ class ContentScrapeTest(unittest.TestCase):
     def test_paste_rejected(self) -> None:
         with self.assertRaises(ContentError):
             search_novels({"family": "paste"}, "x")
+
+
+LANGSELECTOR_HTML = """
+<html><body>
+  <select id="langselector" class="language-combo w-100">
+    <option value="">Original / English</option>
+    <option value="af">Afrikaans</option>
+    <option value="de">German</option>
+    <option value="zh-CN">Chinese (Simplified)</option>
+    <option value="zh-TW">Chinese (Traditional)</option>
+    <option value="ja">Japanese</option>
+  </select>
+</body></html>
+"""
+
+
+class LangselectorParseTest(unittest.TestCase):
+    def test_normalize_codes(self) -> None:
+        self.assertEqual(normalize_langselector_code(""), "en")
+        self.assertEqual(normalize_langselector_code("zh-CN"), "zh")
+        self.assertEqual(normalize_langselector_code("zh-TW"), "zh-TW")
+        self.assertEqual(normalize_langselector_code("de"), "de")
+
+    def test_parse_langselector_options(self) -> None:
+        langs = parse_langselector(LANGSELECTOR_HTML)
+        by_code = {row["code"]: row["label"] for row in langs}
+        self.assertEqual(by_code["en"], "English")
+        self.assertEqual(by_code["af"], "Afrikaans")
+        self.assertEqual(by_code["de"], "German")
+        self.assertEqual(by_code["zh"], "Chinese (Simplified)")
+        self.assertEqual(by_code["zh-TW"], "Chinese (Traditional)")
+        self.assertEqual(by_code["ja"], "Japanese")
+
+    def test_parse_missing_langselector_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_langselector("<html><body>no select</body></html>")
+
+
+class ContentLanguagesTest(unittest.TestCase):
+    def test_fetch_languages_from_probe_chapter(self) -> None:
+        with patch(
+            "app.content.scrape_adapter.http_get_text",
+            return_value=LANGSELECTOR_HTML,
+        ):
+            langs = fetch_languages(PHOENIX, "shadow-slave", 1)
+        codes = [row["code"] for row in langs]
+        self.assertEqual(codes, ["en", "af", "de", "zh", "zh-TW", "ja"])
+
+    def test_fetch_languages_falls_back_to_chapter_js(self) -> None:
+        """Phoenix chapter HTML has empty box-setting-ajax; select lives in JS."""
+        chapter_html = """
+        <html><body>
+          <div class="box-setting-ajax"></div>
+          <script src="/frontend/js/chapter.min.js?ver=3.56"></script>
+        </body></html>
+        """
+        js_body = (
+            'var tpl=`<select id="langselector" class="language-combo w-100">'
+            '<option value="en">Original / English</option>'
+            '<option value="de">German</option>'
+            "</select>`;"
+        )
+
+        def fake_get(url: str, **_kwargs: object) -> str:
+            if "chapter.min.js" in url:
+                return js_body
+            return chapter_html
+
+        with patch(
+            "app.content.scrape_adapter.http_get_text",
+            side_effect=fake_get,
+        ):
+            langs = fetch_languages(PHOENIX, "mysteries-of-immortal-puppet-master", 1)
+        self.assertEqual(
+            langs,
+            [
+                {"code": "en", "label": "English"},
+                {"code": "de", "label": "German"},
+            ],
+        )
+
+    def test_api_family_rejected(self) -> None:
+        with self.assertRaises(ContentError):
+            fetch_languages(ARCHIVE, "1", 1)
 
 
 if __name__ == "__main__":

@@ -710,6 +710,62 @@ export async function helperFetchChapter(input: {
   }
 }
 
+export type ContentLanguageResult = {
+  code: string
+  label: string
+}
+
+export async function helperFetchLanguages(input: {
+  adapter: Record<string, unknown>
+  novelKey: string
+  chapter?: number
+}): Promise<
+  | { ok: true; languages: ContentLanguageResult[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${HELPER_BASE_URL}/content/languages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        adapter: input.adapter,
+        novelKey: input.novelKey,
+        chapter: input.chapter ?? 1,
+      }),
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `languages failed (${res.status})`),
+      }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "invalid languages response" }
+    }
+    const raw = (body as Record<string, unknown>).languages
+    if (!Array.isArray(raw)) {
+      return { ok: false, error: "invalid languages response" }
+    }
+    const languages: ContentLanguageResult[] = []
+    for (const item of raw) {
+      if (typeof item !== "object" || item === null) continue
+      const row = item as Record<string, unknown>
+      if (typeof row.code !== "string" || typeof row.label !== "string") continue
+      const code = row.code.trim()
+      const label = row.label.trim()
+      if (!code || !label) continue
+      languages.push({ code, label })
+    }
+    return { ok: true, languages }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "languages failed",
+    }
+  }
+}
+
 export async function helperTranslate(input: {
   text: string
   languageCode: string

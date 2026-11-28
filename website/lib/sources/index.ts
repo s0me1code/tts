@@ -24,6 +24,7 @@ export {
   defaultOtherLanguage,
   languageFilterValue,
   languageLabel,
+  mergeDiscoveredLanguages,
   selectableLanguages,
   sourceSupportsLanguagePicker,
 } from "./languages"

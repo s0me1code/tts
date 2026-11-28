@@ -212,3 +212,158 @@ def fetch_scrape_chapter(
     )
     title = _html_to_text(title_match.group(1)) if title_match else f"Chapter {n}"
     return {"text": text, "title": title}
+
+
+#: Google Translate widget values → Kitchen language codes we already use.
+_LANGSELECTOR_CODE_MAP: dict[str, str] = {
+    "zh-cn": "zh",
+    "zh-CN": "zh",
+    "zh_cn": "zh",
+}
+
+
+def normalize_langselector_code(raw: str) -> str:
+    """Map option value to a stable Kitchen code (e.g. zh-CN → zh)."""
+    value = (raw or "").strip()
+    if not value:
+        return "en"
+    mapped = _LANGSELECTOR_CODE_MAP.get(value) or _LANGSELECTOR_CODE_MAP.get(
+        value.lower()
+    )
+    if mapped:
+        return mapped
+    # Keep region variants like zh-TW; otherwise lowercase BCP-ish codes.
+    if "-" in value:
+        primary, _, rest = value.partition("-")
+        if primary.lower() == "zh" and rest.upper() == "TW":
+            return "zh-TW"
+        return f"{primary.lower()}-{rest}"
+    return value.lower()
+
+
+def parse_langselector(html: str) -> list[dict[str, str]]:
+    """
+    Parse Phoenix / NovelFire `select#langselector` options.
+    Returns unique `{code, label}` rows (Kitchen-facing codes).
+    """
+    select_re = re.compile(
+        r"<select([^>]*\sid=[\"']?langselector[\"']?[^>]*)>(.*?)</select>",
+        flags=re.I | re.S,
+    )
+    match = select_re.search(html)
+    if not match:
+        raise ValueError("could not find #langselector on chapter page")
+
+    body = match.group(2)
+    option_re = re.compile(
+        r"<option\b([^>]*)>(.*?)</option>",
+        flags=re.I | re.S,
+    )
+    value_re = re.compile(r"\bvalue\s*=\s*[\"']([^\"']*)[\"']", flags=re.I)
+
+    results: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for opt in option_re.finditer(body):
+        attrs, inner = opt.group(1), opt.group(2)
+        value_match = value_re.search(attrs)
+        raw_value = value_match.group(1) if value_match else ""
+        label = _html_to_text(inner).strip()
+        if not label:
+            continue
+        # Skip redundant "Original …" when value is empty and English already listed.
+        code = normalize_langselector_code(raw_value)
+        label_lower = label.lower()
+        if (
+            not raw_value.strip()
+            and "original" in label_lower
+            and code == "en"
+            and "en" in seen
+        ):
+            continue
+        if code in seen:
+            continue
+        seen.add(code)
+        # Prefer clean labels: strip "Original / " prefix for English.
+        if code == "en" and label_lower.startswith("original"):
+            label = "English"
+        results.append({"code": code, "label": label})
+    if not results:
+        raise ValueError("#langselector had no usable language options")
+    return results
+
+
+def _langselector_script_urls(adapter: dict[str, Any], chapter_html: str) -> list[str]:
+    """Candidate JS URLs that may embed the `#langselector` markup (Phoenix/NovelFire)."""
+    base = normalize_base_url(str(adapter.get("baseUrl") or ""))
+    urls: list[str] = []
+    seen: set[str] = set()
+
+    def add(url: str) -> None:
+        if not url or url in seen:
+            return
+        seen.add(url)
+        urls.append(url)
+
+    for match in re.finditer(
+        r'<script[^>]+src=["\']([^"\']+)["\']',
+        chapter_html,
+        flags=re.I,
+    ):
+        src = match.group(1).strip()
+        if "chapter" not in src.lower() and "translate" not in src.lower():
+            continue
+        if src.startswith("//"):
+            add("https:" + src)
+        elif src.startswith("http://") or src.startswith("https://"):
+            add(src)
+        elif base:
+            add(urljoin(base + "/", src.lstrip("/")))
+
+    if base:
+        add(f"{base}/frontend/js/chapter.min.js")
+        add(f"{base}/frontend/js/chapter.js")
+    return urls
+
+
+def fetch_scrape_languages(
+    adapter: dict[str, Any],
+    novel_key: str,
+    chapter: int = 1,
+) -> list[dict[str, str]]:
+    """
+    Discover `#langselector` languages for a scrape source.
+
+    Phoenix injects the select via chapter JS into `.box-setting-ajax`, so the
+    static chapter HTML usually lacks it — fall back to frontend chapter JS.
+    """
+    n = int(chapter)
+    if n < 1:
+        raise ValueError("chapter must be >= 1")
+    slug = novel_key.strip()
+    if not slug:
+        raise ValueError("novelKey is required")
+    url = build_scrape_chapter_url(adapter, slug, n)
+    html = http_get_text(url)
+    try:
+        return parse_langselector(html)
+    except ValueError:
+        pass
+
+    last_error: Exception | None = None
+    for script_url in _langselector_script_urls(adapter, html):
+        try:
+            script = http_get_text(script_url)
+        except Exception as exc:  # noqa: BLE001 — try next candidate
+            last_error = exc
+            continue
+        try:
+            return parse_langselector(script)
+        except ValueError as exc:
+            last_error = exc
+            continue
+
+    if last_error is not None:
+        raise ValueError(
+            f"could not find #langselector on chapter page or frontend JS: {last_error}"
+        ) from last_error
+    raise ValueError("could not find #langselector on chapter page or frontend JS")

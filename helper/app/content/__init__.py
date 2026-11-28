@@ -5,7 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from app.content.api_adapter import fetch_api_chapter, search_api
-from app.content.scrape_adapter import fetch_scrape_chapter, search_scrape
+from app.content.scrape_adapter import (
+    fetch_scrape_chapter,
+    fetch_scrape_languages,
+    search_scrape,
+)
 
 
 class ContentError(ValueError):
@@ -40,4 +44,20 @@ def fetch_chapter(
         return fetch_scrape_chapter(adapter, novel_key, chapter)
     if family == "paste":
         raise ContentError("paste sources do not support chapter fetch")
+    raise ContentError(f"unknown adapter family: {family!r}")
+
+
+def fetch_languages(
+    adapter: dict[str, Any],
+    novel_key: str,
+    chapter: int = 1,
+) -> list[dict[str, str]]:
+    """Discover site `#langselector` languages (scrape family only)."""
+    family = adapter.get("family")
+    if family == "scrape":
+        return fetch_scrape_languages(adapter, novel_key, chapter)
+    if family == "api":
+        raise ContentError("api sources do not expose a #langselector")
+    if family == "paste":
+        raise ContentError("paste sources do not support language discovery")
     raise ContentError(f"unknown adapter family: {family!r}")

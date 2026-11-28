@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.content import ContentError, fetch_chapter, search_novels
+from app.content import ContentError, fetch_chapter, fetch_languages, search_novels
 from app.content.http import HttpError
 from app.translate import TranslationError, translate_text
 from app.engines.common import AlignerNotInstalledError, UnknownVoiceError
@@ -113,6 +113,12 @@ class ContentChapterBody(BaseModel):
     adapter: dict
     novelKey: str = Field(min_length=1)
     chapter: int = Field(ge=1)
+
+
+class ContentLanguagesBody(BaseModel):
+    adapter: dict
+    novelKey: str = Field(min_length=1)
+    chapter: int = Field(default=1, ge=1)
 
 
 class TranslateBody(BaseModel):
@@ -243,6 +249,21 @@ def content_chapter(body: ContentChapterBody) -> dict:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/content/languages")
+def content_languages(body: ContentLanguagesBody) -> dict:
+    try:
+        languages = fetch_languages(body.adapter, body.novelKey, body.chapter)
+    except ContentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HttpError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"languages": languages}
 
 
 @app.post("/content/translate")

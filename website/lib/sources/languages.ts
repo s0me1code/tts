@@ -7,6 +7,40 @@ export function selectableLanguages(
   return source.languages.filter((l) => l.code !== "any")
 }
 
+/**
+ * Merge discovered `#langselector` languages into a source language list.
+ * Never overwrites an existing entry that already has `filterValue` (e.g. zh/ja).
+ * Existing codes without filterValue keep their row; new codes are appended.
+ */
+export function mergeDiscoveredLanguages(
+  current: SourceLanguage[],
+  discovered: Array<{ code: string; label: string }>,
+  selectedCodes: ReadonlySet<string> | readonly string[]
+): SourceLanguage[] {
+  const selected =
+    selectedCodes instanceof Set
+      ? selectedCodes
+      : new Set(selectedCodes.map((c) => c.trim()).filter(Boolean))
+  if (selected.size === 0) return [...current]
+
+  const byCode = new Map(current.map((l) => [l.code, l]))
+  const out = [...current]
+
+  for (const row of discovered) {
+    const code = row.code.trim()
+    if (!code || !selected.has(code)) continue
+    // Keep existing rows as-is (preserves Phoenix country filterValue).
+    if (byCode.has(code)) continue
+    const next: SourceLanguage = {
+      code,
+      label: row.label.trim() || code,
+    }
+    byCode.set(code, next)
+    out.push(next)
+  }
+  return out
+}
+
 export function sourceSupportsLanguagePicker(source: ContentSource): boolean {
   return selectableLanguages(source).length > 1
 }

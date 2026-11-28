@@ -7,11 +7,16 @@ import { Cancel01Icon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { helperFetchLanguages } from "@/lib/helper"
 import {
   ARCHIVE_API_PATHS,
   ARCHIVE_LANGUAGES,
   createUserSource,
+  loadSavedPicks,
   makeLanguage,
+  mergeDiscoveredLanguages,
+  normalizeBaseUrl,
+  picksForSource,
   PHOENIX_LANGUAGES,
   PHOENIX_SCRAPE_PATHS,
   updateUserSource,
@@ -109,6 +114,15 @@ export function SourceEditorAside({
   const [langCode, setLangCode] = React.useState("")
   const [langFilter, setLangFilter] = React.useState("")
   const [error, setError] = React.useState<string | null>(null)
+  const [probeNovelKey, setProbeNovelKey] = React.useState("")
+  const [fetchingLangs, setFetchingLangs] = React.useState(false)
+  const [discoveredLangs, setDiscoveredLangs] = React.useState<
+    Array<{ code: string; label: string }>
+  >([])
+  const [selectedDiscovered, setSelectedDiscovered] = React.useState<
+    Set<string>
+  >(() => new Set())
+  const [discoveredFilter, setDiscoveredFilter] = React.useState("")
 
   React.useEffect(() => {
     const next = editing ? formFromSource(editing) : emptyForm("api")
@@ -127,6 +141,15 @@ export function SourceEditorAside({
     setLangCode("")
     setLangFilter("")
     setError(null)
+    setDiscoveredLangs([])
+    setSelectedDiscovered(new Set())
+    setDiscoveredFilter("")
+    if (editing) {
+      const picks = picksForSource(loadSavedPicks(), editing.id)
+      setProbeNovelKey(picks[0]?.novelKey ?? "")
+    } else {
+      setProbeNovelKey("")
+    }
   }, [editing])
 
   function applyFamilyDefaults(next: FamilyChoice) {
@@ -187,6 +210,104 @@ export function SourceEditorAside({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add language")
     }
+  }
+
+  function buildScrapeAdapterDraft(): Record<string, unknown> | null {
+    if (family !== "scrape") return null
+    const normalized = normalizeBaseUrl(baseUrl)
+    if (!normalized) return null
+    return {
+      family: "scrape",
+      baseUrl: normalized,
+      searchPath: searchPath.trim() || PHOENIX_SCRAPE_PATHS.searchPath,
+      novelPathPattern:
+        novelPathPattern.trim() || PHOENIX_SCRAPE_PATHS.novelPathPattern,
+      chapterPathPattern:
+        chapterPathPattern.trim() || PHOENIX_SCRAPE_PATHS.chapterPathPattern,
+      chaptersAjaxPath:
+        chaptersAjaxPath.trim() || PHOENIX_SCRAPE_PATHS.chaptersAjaxPath,
+    }
+  }
+
+  async function handleFetchLanguages() {
+    setError(null)
+    const adapter = buildScrapeAdapterDraft()
+    if (!adapter) {
+      setError("Set a base URL before fetching languages.")
+      return
+    }
+    const novelKey = probeNovelKey.trim()
+    if (!novelKey) {
+      setError("Enter a probe novel slug (or save a pick under this source).")
+      return
+    }
+    setFetchingLangs(true)
+    try {
+      const result = await helperFetchLanguages({ adapter, novelKey, chapter: 1 })
+      if (!result.ok) {
+        setError(result.error)
+        setDiscoveredLangs([])
+        setSelectedDiscovered(new Set())
+        return
+      }
+      setDiscoveredLangs(result.languages)
+      setSelectedDiscovered(new Set())
+      setDiscoveredFilter("")
+    } finally {
+      setFetchingLangs(false)
+    }
+  }
+
+  const filteredDiscoveredLangs = React.useMemo(() => {
+    const q = discoveredFilter.trim().toLowerCase()
+    if (!q) return discoveredLangs
+    return discoveredLangs.filter(
+      (lang) =>
+        lang.label.toLowerCase().includes(q) ||
+        lang.code.toLowerCase().includes(q)
+    )
+  }, [discoveredLangs, discoveredFilter])
+
+  function toggleDiscovered(code: string) {
+    setSelectedDiscovered((prev) => {
+      const next = new Set(prev)
+      if (next.has(code)) next.delete(code)
+      else next.add(code)
+      return next
+    })
+  }
+
+  function selectFilteredDiscovered() {
+    const already = new Set(languages.map((l) => l.code))
+    setSelectedDiscovered((prev) => {
+      const next = new Set(prev)
+      for (const lang of filteredDiscoveredLangs) {
+        if (!already.has(lang.code)) next.add(lang.code)
+      }
+      return next
+    })
+  }
+
+  function clearFilteredDiscovered() {
+    const visible = new Set(filteredDiscoveredLangs.map((l) => l.code))
+    setSelectedDiscovered((prev) => {
+      const next = new Set(prev)
+      for (const code of visible) next.delete(code)
+      return next
+    })
+  }
+
+  function handleAddDiscoveredLanguages() {
+    setError(null)
+    if (selectedDiscovered.size === 0) {
+      setError("Select at least one discovered language to add.")
+      return
+    }
+    setLanguages((prev) =>
+      mergeDiscoveredLanguages(prev, discoveredLangs, selectedDiscovered)
+    )
+    setDiscoveredLangs([])
+    setSelectedDiscovered(new Set())
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -356,6 +477,127 @@ export function SourceEditorAside({
                   + {lang.label}
                 </button>
               ))}
+            </div>
+          ) : null}
+
+          {family === "scrape" ? (
+            <div
+              className="grid gap-2 rounded-xl border border-border bg-muted/30 p-3"
+              data-testid="source-fetch-languages"
+            >
+              <p className="text-xs text-muted-foreground">
+                Fetch languages from the site’s chapter{" "}
+                <code className="text-[11px]">#langselector</code> (same menu
+                as Novel Phoenix). Uses a probe chapter page.
+              </p>
+              <div className="grid gap-1">
+                <Label htmlFor="source-probe-novel" className="text-xs">
+                  Probe novel slug
+                </Label>
+                <Input
+                  id="source-probe-novel"
+                  data-testid="source-probe-novel"
+                  value={probeNovelKey}
+                  onChange={(e) => setProbeNovelKey(e.target.value)}
+                  placeholder="shadow-slave"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="source-lang-fetch"
+                disabled={fetchingLangs}
+                onClick={() => void handleFetchLanguages()}
+              >
+                {fetchingLangs ? "Fetching…" : "Fetch languages"}
+              </Button>
+              {discoveredLangs.length > 0 ? (
+                <div className="grid gap-2" data-testid="source-lang-discovered">
+                  <p className="text-xs text-muted-foreground">
+                    Choose which languages to add to this source. Existing
+                    catalog langs (with search filters) are kept as-is.
+                  </p>
+                  <Input
+                    data-testid="source-lang-discovered-filter"
+                    value={discoveredFilter}
+                    onChange={(e) => setDiscoveredFilter(e.target.value)}
+                    placeholder="Search languages…"
+                    aria-label="Search discovered languages"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-testid="source-lang-select-filtered"
+                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      onClick={selectFilteredDiscovered}
+                    >
+                      Select shown
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="source-lang-clear-filtered"
+                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      onClick={clearFilteredDiscovered}
+                    >
+                      Clear shown
+                    </button>
+                    <span className="text-xs text-muted-foreground">
+                      {selectedDiscovered.size} selected ·{" "}
+                      {filteredDiscoveredLangs.length}/{discoveredLangs.length}{" "}
+                      shown
+                    </span>
+                  </div>
+                  <ul className="max-h-40 space-y-1 overflow-y-auto">
+                    {filteredDiscoveredLangs.length === 0 ? (
+                      <li className="px-2 py-1 text-xs text-muted-foreground">
+                        No languages match “{discoveredFilter.trim()}”.
+                      </li>
+                    ) : null}
+                    {filteredDiscoveredLangs.map((lang) => {
+                      const already = languages.some((l) => l.code === lang.code)
+                      const checked =
+                        already || selectedDiscovered.has(lang.code)
+                      return (
+                        <li key={lang.code}>
+                          <label
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs",
+                              already
+                                ? "text-muted-foreground"
+                                : "text-foreground hover:bg-muted/60"
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              data-testid={`source-lang-discovered-${lang.code}`}
+                              checked={checked}
+                              disabled={already}
+                              onChange={() => toggleDiscovered(lang.code)}
+                              className="size-3.5 accent-primary"
+                            />
+                            <span>
+                              {lang.label}{" "}
+                              <span className="text-muted-foreground">
+                                ({lang.code}
+                                {already ? " · already listed" : ""})
+                              </span>
+                            </span>
+                          </label>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="source-lang-add-discovered"
+                    onClick={handleAddDiscoveredLanguages}
+                  >
+                    Add selected
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
