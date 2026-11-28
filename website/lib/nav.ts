@@ -1,6 +1,7 @@
 import type { IconSvgElement } from "@hugeicons/react"
 import {
   AiVoiceIcon,
+  BookOpen01Icon,
   CookingPotIcon,
   CpuIcon,
   Playlist01Icon,
@@ -24,6 +25,8 @@ export type NavLink = {
   title: string
   url: string
   icon: IconSvgElement
+  /** Defaults to start (before groups). Use end for trailing outer items. */
+  position?: "start" | "end"
 }
 
 export const navLinks: NavLink[] = [
@@ -31,6 +34,12 @@ export const navLinks: NavLink[] = [
     title: "Kitchen",
     url: "/kitchen",
     icon: CookingPotIcon,
+  },
+  {
+    title: "Dual-reader",
+    url: "/processed/dual-reader",
+    icon: BookOpen01Icon,
+    position: "end",
   },
 ]
 
@@ -48,10 +57,11 @@ export const navGroups: NavGroup[] = [
   {
     title: "Processed",
     icon: Playlist01Icon,
-    match: (pathname) => pathname.startsWith("/processed"),
+    match: (pathname) =>
+      pathname.startsWith("/processed") &&
+      !pathname.startsWith("/processed/dual-reader"),
     items: [
       { title: "All", url: "/processed" },
-      { title: "Dual-reader", url: "/processed/dual-reader" },
       { title: "Playlists", url: "/processed/playlists" },
       { title: "Sources", url: "/processed/sources" },
     ],

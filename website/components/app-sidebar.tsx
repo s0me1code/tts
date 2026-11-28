@@ -32,11 +32,20 @@ import {
   easeInOutTransition,
   navIconVariants,
 } from "@/lib/animation"
-import { navGroups, navLinks, resolveNavItem, type NavGroup } from "@/lib/nav"
+import {
+  navGroups,
+  navLinks,
+  resolveNavItem,
+  type NavGroup,
+  type NavLink,
+} from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 const transparentChrome =
   "h-12 bg-transparent hover:bg-transparent active:bg-transparent data-active:bg-transparent"
+
+const navLinksStart = navLinks.filter((link) => link.position !== "end")
+const navLinksEnd = navLinks.filter((link) => link.position === "end")
 
 function groupKey(title: string) {
   return `group:${title}`
@@ -64,6 +73,68 @@ function activeGroupTitle(pathname: string): string | undefined {
 function groupOwnsLeaf(group: NavGroup, leafUrl: string | null) {
   if (!leafUrl) return false
   return group.items.some((item) => item.url === leafUrl)
+}
+
+function NavLinkItem({
+  link,
+  pathname,
+  hoveredLeaf,
+  setHoveredLeaf,
+  setItemRef,
+}: {
+  link: NavLink
+  pathname: string
+  hoveredLeaf: string | null
+  setHoveredLeaf: (url: string | null) => void
+  setItemRef: (key: string) => (el: HTMLElement | null) => void
+}) {
+  const isActive = pathname === link.url
+  const isHovered = hoveredLeaf === link.url
+  const showIcon = isActive || isHovered
+
+  return (
+    <SidebarMenuItem
+      className="py-2"
+      onMouseEnter={() => setHoveredLeaf(link.url)}
+      onMouseLeave={() => setHoveredLeaf(null)}
+    >
+      <SidebarMenuButton
+        render={<Link href={link.url} ref={setItemRef(link.url)} />}
+        tooltip={link.title}
+        isActive={isActive}
+        className={cn(
+          "flex w-full justify-between",
+          transparentChrome,
+          (isActive || isHovered) && "text-sidebar-accent-foreground"
+        )}
+      >
+        <HugeiconsIcon
+          icon={link.icon}
+          strokeWidth={2}
+          className="hidden size-4! group-data-[collapsible=icon]:block"
+        />
+        <h2 className="font-heading text-sm font-medium group-data-[collapsible=icon]:hidden">
+          {link.title}
+        </h2>
+        <div className="flex items-center gap-1 group-data-[collapsible=icon]:hidden">
+          <div className="h-6 w-6 overflow-hidden">
+            <motion.div
+              initial={false}
+              variants={navIconVariants}
+              animate={showIcon ? "show" : "hide"}
+              transition={easeInOutTransition}
+            >
+              <HugeiconsIcon
+                icon={link.icon}
+                strokeWidth={2}
+                className="size-6!"
+              />
+            </motion.div>
+          </div>
+        </div>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  )
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -189,57 +260,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   />
                 ) : null}
               </AnimatePresence>
-              {navLinks.map((link) => {
-                const isActive = pathname === link.url
-                const isHovered = hoveredLeaf === link.url
-                const showIcon = isActive || isHovered
-
-                return (
-                  <SidebarMenuItem
-                    key={link.url}
-                    className="py-2"
-                    onMouseEnter={() => setHoveredLeaf(link.url)}
-                    onMouseLeave={() => setHoveredLeaf(null)}
-                  >
-                    <SidebarMenuButton
-                      render={<Link href={link.url} ref={setItemRef(link.url)} />}
-                      tooltip={link.title}
-                      isActive={isActive}
-                      className={cn(
-                        "flex w-full justify-between",
-                        transparentChrome,
-                        (isActive || isHovered) &&
-                          "text-sidebar-accent-foreground"
-                      )}
-                    >
-                      <HugeiconsIcon
-                        icon={link.icon}
-                        strokeWidth={2}
-                        className="hidden size-4! group-data-[collapsible=icon]:block"
-                      />
-                      <h2 className="font-heading text-sm font-medium group-data-[collapsible=icon]:hidden">
-                        {link.title}
-                      </h2>
-                      <div className="flex items-center gap-1 group-data-[collapsible=icon]:hidden">
-                        <div className="h-6 w-6 overflow-hidden">
-                          <motion.div
-                            initial={false}
-                            variants={navIconVariants}
-                            animate={showIcon ? "show" : "hide"}
-                            transition={easeInOutTransition}
-                          >
-                            <HugeiconsIcon
-                              icon={link.icon}
-                              strokeWidth={2}
-                              className="size-6!"
-                            />
-                          </motion.div>
-                        </div>
-                      </div>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )
-              })}
+              {navLinksStart.map((link) => (
+                <NavLinkItem
+                  key={link.url}
+                  link={link}
+                  pathname={pathname}
+                  hoveredLeaf={hoveredLeaf}
+                  setHoveredLeaf={setHoveredLeaf}
+                  setItemRef={setItemRef}
+                />
+              ))}
               {navGroups.map((group) => {
                 const isActive = group.match(pathname)
                 const isOpen = (openGroups[group.title] ?? false) || isActive
@@ -379,6 +409,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   </Collapsible>
                 )
               })}
+              {navLinksEnd.map((link) => (
+                <NavLinkItem
+                  key={link.url}
+                  link={link}
+                  pathname={pathname}
+                  hoveredLeaf={hoveredLeaf}
+                  setHoveredLeaf={setHoveredLeaf}
+                  setItemRef={setItemRef}
+                />
+              ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
