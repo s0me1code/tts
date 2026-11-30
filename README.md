@@ -55,8 +55,8 @@ Optional word timelines use a separate install: `qwen3-forcedaligner-0.6b` (Kitc
 ```bash
 # Local
 python scripts/seed-piper-samples.py
-python scripts/seed-chatterbox-samples.py --lang de
 python scripts/seed-xtts-samples.py --lang de
+# Chatterbox: no sample seed — cloning screen later
 
 # Cloud (configure BYO keys on Local → Models first)
 python scripts/seed-cloud-samples.py --provider azure

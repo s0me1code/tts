@@ -36,7 +36,8 @@ const BY_ENGINE: Record<string, VoiceAffordability> = {
   },
   chatterbox: {
     delivery: "local",
-    freeTierNote: "Local · $0 after install (GPU recommended)",
+    freeTierNote:
+      "Local · cloning model · default voice only until cloning screen ships",
     tryUrl: "https://github.com/resemble-ai/chatterbox",
   },
   xtts: {
