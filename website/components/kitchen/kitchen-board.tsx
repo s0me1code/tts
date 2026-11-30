@@ -16,6 +16,7 @@ import {
 
 import { SourceEditorAside } from "@/components/browse/source-editor-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
+import { useShellActivity } from "@/components/shell-activity/shell-activity"
 import { KitchenAddChooserAside } from "@/components/kitchen/kitchen-add-chooser-aside"
 import { KitchenMiniPlayer } from "@/components/kitchen/kitchen-mini-player"
 import { SavedPickAside } from "@/components/kitchen/saved-pick-aside"
@@ -404,6 +405,7 @@ export function KitchenBoard({
   membershipByVoiceId: Record<string, string[]>
 }) {
   const { state } = useHelperStatus()
+  const shellActivity = useShellActivity()
   const samplePlayer = useVoiceSamplePlayer(state === "connected")
   const setAside = useSetInsetAside()
   const { openItem, releaseAside, restoreAside } = useProcessedPlayer()
@@ -1253,12 +1255,20 @@ export function KitchenBoard({
   }, [state])
 
   async function onInstallAligner() {
+    const downloadId = `model:${QWEN_ALIGNER_MODEL_ID}`
     setInstalling(true)
+    shellActivity.startDownload(
+      downloadId,
+      "Model install",
+      QWEN_ALIGNER_MODEL_ID
+    )
     const result = await installHelperModel(QWEN_ALIGNER_MODEL_ID)
     setInstalling(false)
     if (result.ok) {
+      shellActivity.finishDownload(downloadId)
       setInstalledModelIds((prev) => new Set(prev).add(QWEN_ALIGNER_MODEL_ID))
     } else {
+      shellActivity.failDownload(downloadId, result.error)
       setSubmitError(result.error)
     }
   }

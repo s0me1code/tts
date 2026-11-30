@@ -4,6 +4,7 @@ import * as React from "react"
 import { usePathname } from "next/navigation"
 
 import { useSetInsetAside } from "@/components/inset-aside"
+import { useShellActivity } from "@/components/shell-activity/shell-activity"
 import { ProcessedReader } from "@/components/processed/reader"
 import {
   fetchProcessedItem,
@@ -132,6 +133,7 @@ export function PinnedPlayerProvider({
   children: React.ReactNode
 }) {
   const setAside = useSetInsetAside()
+  const shellActivity = useShellActivity()
   const pathname = usePathname()
   const [item, setItem] = React.useState<HelperProcessedItem | null>(null)
   const [title, setTitle] = React.useState("")
@@ -644,6 +646,62 @@ export function PinnedPlayerProvider({
     if (pendingDetailRef.current) return
     close()
   }, [pathname, shell, item, dualPair, close])
+
+  // Mirror processed playback into the shared sidebar dock.
+  // Skip while a voice-sample owns the slot so timeupdates do not steal it back.
+  const publishedAudioIdRef = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    if (!item || shell === "none") {
+      if (publishedAudioIdRef.current) {
+        shellActivity.clearNowPlaying(publishedAudioIdRef.current)
+        publishedAudioIdRef.current = null
+      }
+      return
+    }
+    const occupied = shellActivity.nowPlaying
+    if (
+      occupied &&
+      occupied.id.startsWith("sample-audio:") &&
+      occupied.playing
+    ) {
+      return
+    }
+    const id = `processed:${item.id}`
+    publishedAudioIdRef.current = id
+    const progress =
+      duration > 0
+        ? Math.max(0, Math.min(1, localCurrentTime / duration))
+        : undefined
+    shellActivity.setNowPlaying({
+      id,
+      title,
+      subtitle: dualPair ? "Dual reader" : "Processed audio",
+      playing,
+      progress,
+      onTogglePlay: togglePlay,
+      onStop: close,
+    })
+  }, [
+    item,
+    shell,
+    title,
+    playing,
+    localCurrentTime,
+    duration,
+    dualPair,
+    togglePlay,
+    close,
+    shellActivity,
+  ])
+
+  React.useEffect(() => {
+    return () => {
+      if (publishedAudioIdRef.current) {
+        shellActivity.clearNowPlaying(publishedAudioIdRef.current)
+        publishedAudioIdRef.current = null
+      }
+    }
+  }, [shellActivity])
 
   const value = React.useMemo<ProcessedPlayerContextValue>(
     () => ({

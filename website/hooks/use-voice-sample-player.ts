@@ -2,8 +2,12 @@
 
 import * as React from "react"
 
+import { useShellActivityOptional } from "@/components/shell-activity/shell-activity"
 import type { VoiceSampleKind } from "@/db/voice-types"
-import { installVoiceSample } from "@/lib/helper"
+import {
+  installVoiceSample,
+  isHelperVoiceSampleInstalled,
+} from "@/lib/helper"
 import {
   absoluteSiteSampleUrl,
   helperSampleUrl,
@@ -19,25 +23,30 @@ export function samplePlayerKey(
   return `${voiceId}:${kind}`
 }
 
+function sampleDownloadId(key: SamplePlayerKey) {
+  return `sample:${key}`
+}
+
+function sampleNowPlayingId(key: SamplePlayerKey) {
+  return `sample-audio:${key}`
+}
+
+function sampleSubtitle(kind: string | undefined) {
+  return kind === "original" ? "Original sample" : "Processed sample"
+}
+
 export function useVoiceSamplePlayer(helperConnected: boolean) {
+  const shell = useShellActivityOptional()
   const audioRef = React.useRef<HTMLAudioElement | null>(null)
+  const activeKeyRef = React.useRef<SamplePlayerKey | null>(null)
   const [activeKey, setActiveKey] = React.useState<SamplePlayerKey | null>(null)
   const [playing, setPlaying] = React.useState(false)
   const [installingKey, setInstallingKey] =
     React.useState<SamplePlayerKey | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-
-  React.useEffect(() => {
-    const audio = new Audio()
-    audioRef.current = audio
-    const onEnded = () => setPlaying(false)
-    audio.addEventListener("ended", onEnded)
-    return () => {
-      audio.pause()
-      audio.removeEventListener("ended", onEnded)
-      audioRef.current = null
-    }
-  }, [])
+  const shellRef = React.useRef(shell)
+  shellRef.current = shell
+  activeKeyRef.current = activeKey
 
   const stop = React.useCallback(() => {
     const audio = audioRef.current
@@ -46,8 +55,58 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
       audio.removeAttribute("src")
       audio.load()
     }
+    const key = activeKeyRef.current
     setPlaying(false)
     setActiveKey(null)
+    if (key) shellRef.current?.clearNowPlaying(sampleNowPlayingId(key))
+  }, [])
+
+  const playRef = React.useRef<
+    (voiceId: string, kind: VoiceSampleKind) => Promise<void>
+  >(async () => {})
+
+  const publishNowPlaying = React.useCallback(
+    (key: SamplePlayerKey, isPlaying: boolean) => {
+      const activity = shellRef.current
+      if (!activity) return
+      const [voiceId, kind] = key.split(":")
+      activity.setNowPlaying({
+        id: sampleNowPlayingId(key),
+        title: voiceId ?? key,
+        subtitle: sampleSubtitle(kind),
+        playing: isPlaying,
+        onTogglePlay: () => {
+          if (isPlaying) {
+            stop()
+            return
+          }
+          void playRef.current(
+            voiceId ?? "",
+            (kind as VoiceSampleKind) || "processed"
+          )
+        },
+        onStop: stop,
+      })
+    },
+    [stop]
+  )
+
+  React.useEffect(() => {
+    const audio = new Audio()
+    audioRef.current = audio
+    const onEnded = () => {
+      setPlaying(false)
+      const key = activeKeyRef.current
+      if (key) shellRef.current?.clearNowPlaying(sampleNowPlayingId(key))
+    }
+    audio.addEventListener("ended", onEnded)
+    return () => {
+      audio.pause()
+      audio.removeEventListener("ended", onEnded)
+      audioRef.current = null
+      const key = activeKeyRef.current
+      if (key) shellRef.current?.clearNowPlaying(sampleNowPlayingId(key))
+    }
   }, [])
 
   const play = React.useCallback(
@@ -55,6 +114,7 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
       const audio = audioRef.current
       if (!audio) return
       const key = samplePlayerKey(voiceId, kind)
+      const activity = shellRef.current
 
       // Site stream first so audio.play() stays under the click gesture.
       try {
@@ -64,31 +124,54 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
         setActiveKey(key)
         setPlaying(true)
         setError(null)
+        publishNowPlaying(key, true)
       } catch (err) {
         setPlaying(false)
         setActiveKey(key)
         setError(err instanceof Error ? err.message : "playback failed")
+        activity?.clearNowPlaying(sampleNowPlayingId(key))
         return
       }
 
       if (!helperConnected) return
 
+      // Only surface the download dock when bytes still need fetching.
+      const alreadyCached = await isHelperVoiceSampleInstalled(voiceId, kind)
+      const downloadId = sampleDownloadId(key)
       setInstallingKey(key)
+      if (!alreadyCached) {
+        activity?.startDownload(downloadId, "Voice sample", voiceId)
+      }
       const result = await installVoiceSample(
         voiceId,
         kind,
         absoluteSiteSampleUrl(voiceId, kind)
       )
       setInstallingKey(null)
-      if (!result.ok || audioRef.current !== audio) return
+      if (!result.ok) {
+        if (!alreadyCached) {
+          activity?.failDownload(downloadId, result.error)
+        }
+        return
+      }
+      if (!alreadyCached) {
+        if (result.cached) {
+          // Probe missed a cache hit — drop the dock quietly.
+          activity?.dismissDownload(downloadId)
+        } else {
+          activity?.finishDownload(downloadId)
+        }
+      }
+      if (audioRef.current !== audio) return
 
       // If still on this sample and paused/ended, switch src to local for next play.
       // Do not interrupt active site-stream playback mid-clip.
       if (!audio.paused && !audio.ended) return
       audio.src = helperSampleUrl(voiceId, kind)
     },
-    [helperConnected]
+    [helperConnected, publishNowPlaying]
   )
+  playRef.current = play
 
   const toggle = React.useCallback(
     async (voiceId: string, kind: VoiceSampleKind) => {

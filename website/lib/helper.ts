@@ -203,13 +203,33 @@ export async function fetchInstalledModels(
   }
 }
 
+/** True when the helper already has this sample on disk. */
+export async function isHelperVoiceSampleInstalled(
+  voiceId: string,
+  kind: "processed" | "original",
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `${baseUrl.replace(/\/$/, "")}/voice-samples/${encodeURIComponent(voiceId)}/${encodeURIComponent(kind)}`,
+      { method: "HEAD", cache: "no-store", signal }
+    )
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 export async function installVoiceSample(
   voiceId: string,
   kind: "processed" | "original",
   sourceUrl: string,
   baseUrl: string = HELPER_BASE_URL,
   signal?: AbortSignal
-): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; path: string; cached: boolean } | { ok: false; error: string }
+> {
   try {
     const res = await fetch(`${baseUrl}/voice-samples/install`, {
       method: "POST",
@@ -231,11 +251,16 @@ export async function installVoiceSample(
     if (typeof body !== "object" || body === null) {
       return { ok: false, error: "invalid sample install response" }
     }
-    const path = (body as Record<string, unknown>).path
+    const record = body as Record<string, unknown>
+    const path = record.path
     if (typeof path !== "string") {
       return { ok: false, error: "sample install response missing path" }
     }
-    return { ok: true, path }
+    return {
+      ok: true,
+      path,
+      cached: record.cached === true || record.cached === "true",
+    }
   } catch (err) {
     return {
       ok: false,
