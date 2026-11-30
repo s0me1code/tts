@@ -124,7 +124,7 @@ export function CollectionDetailView({
                     onClick={() => {
                       if (!kind) return
                       if (samplePlaying) return
-                      void samplePlayer.play(voice.id, kind)
+                      void samplePlayer.play(voice.id, kind, voice.name)
                     }}
                   >
                     <p className="font-heading text-base font-medium">
@@ -148,7 +148,9 @@ export function CollectionDetailView({
                           : `Play ${voice.name} sample`
                       }
                       data-testid={`collection-voice-play-${voice.engineVoiceId}`}
-                      onClick={() => void samplePlayer.toggle(voice.id, kind)}
+                      onClick={() =>
+                        void samplePlayer.toggle(voice.id, kind, voice.name)
+                      }
                     >
                       <HugeiconsIcon
                         icon={samplePlaying ? PauseIcon : PlayIcon}

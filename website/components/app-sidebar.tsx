@@ -7,7 +7,6 @@ import { AnimatePresence, motion } from "motion/react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
 
-import { SidebarActivity } from "@/components/shell-activity/sidebar-activity"
 import {
   Collapsible,
   CollapsibleContent,
@@ -16,7 +15,6 @@ import {
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
@@ -424,9 +422,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="mt-auto p-0 group-data-[collapsible=icon]:p-0">
-        <SidebarActivity />
-      </SidebarFooter>
     </Sidebar>
   )
 }

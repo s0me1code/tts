@@ -2069,7 +2069,7 @@ export function KitchenBoard({
                       togglePrimaryVoice(voice.id)
                       if (!kind) return
                       if (alreadySelected && samplePlaying) return
-                      void samplePlayer.play(voice.id, kind)
+                      void samplePlayer.play(voice.id, kind, voice.name)
                     }}
                   >
                     <span className="font-medium text-foreground">
@@ -2101,7 +2101,7 @@ export function KitchenBoard({
                       data-testid={`kitchen-voice-play-${voice.engineVoiceId}`}
                       onClick={() => {
                         togglePrimaryVoice(voice.id)
-                        void samplePlayer.toggle(voice.id, kind)
+                        void samplePlayer.toggle(voice.id, kind, voice.name)
                       }}
                     >
                       <HugeiconsIcon
@@ -2198,7 +2198,7 @@ export function KitchenBoard({
                           toggleSecondaryVoice(voice.id)
                           if (!kind) return
                           if (alreadySelected && samplePlaying) return
-                          void samplePlayer.play(voice.id, kind)
+                          void samplePlayer.play(voice.id, kind, voice.name)
                         }}
                       >
                         <span className="font-medium text-foreground">
@@ -2224,7 +2224,7 @@ export function KitchenBoard({
                           data-testid={`kitchen-secondary-voice-play-${voice.engineVoiceId}`}
                           onClick={() => {
                             toggleSecondaryVoice(voice.id)
-                            void samplePlayer.toggle(voice.id, kind)
+                            void samplePlayer.toggle(voice.id, kind, voice.name)
                           }}
                         >
                           <HugeiconsIcon

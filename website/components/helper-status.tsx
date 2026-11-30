@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { CpuIcon } from "@hugeicons/core-free-icons"
+import { ConnectIcon, CpuIcon, GpuIcon } from "@hugeicons/core-free-icons"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -13,8 +13,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import {
+  HELPER_BASE_URL,
   HELPER_PROTOCOL_URL,
   fetchHardware,
   formatDeviceLabel,
@@ -67,6 +73,45 @@ function gpuDevice(hardware: HardwareSnapshot | null) {
   )
 }
 
+function HeaderIconButton({
+  label,
+  testId,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  testId?: string
+  disabled?: boolean
+  onClick?: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-testid={testId}
+            aria-label={label}
+            title={label}
+            disabled={disabled}
+            onClick={onClick}
+            className={cn(
+              "relative inline-flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors",
+              "hover:bg-muted/60 hover:text-foreground",
+              "disabled:pointer-events-none disabled:opacity-50"
+            )}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** Header: prod helper connection / install / update actions. */
 export function HelperStatus() {
   const { state, health } = useHelperStatus()
@@ -74,6 +119,7 @@ export function HelperStatus() {
   const needsAction =
     state === "not_found" || state === "dev_only" || state === "outdated"
   const [hardware, setHardware] = React.useState<HardwareSnapshot | null>(null)
+  const [connectionOpen, setConnectionOpen] = React.useState(false)
   const [deviceOpen, setDeviceOpen] = React.useState(false)
   const [savingDevice, setSavingDevice] = React.useState(false)
 
@@ -99,6 +145,8 @@ export function HelperStatus() {
     }
   }, [state])
 
+  const version = health?.version ?? null
+  const statusLabel = labelFor(state, version)
   const deviceLabel =
     state === "connected"
       ? formatDeviceLabel(hardware)
@@ -106,7 +154,9 @@ export function HelperStatus() {
         ? "Checking device…"
         : "Device offline"
   const gpu = gpuDevice(hardware)
-  const usingCpu = hardware?.forceCpu === true || hardware?.computeBackend === "cpu"
+  const usingCpu =
+    hardware?.forceCpu === true || hardware?.computeBackend === "cpu"
+  const portalUrl = HELPER_BASE_URL.replace(/\/$/, "")
 
   async function chooseDevice(forceCpu: boolean) {
     setSavingDevice(true)
@@ -120,27 +170,89 @@ export function HelperStatus() {
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <div
-        className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-2.5 text-xs"
-        aria-live="polite"
-        aria-label={labelFor(state, health?.version ?? null)}
+      <HeaderIconButton
+        label={statusLabel}
+        testId="helper-connection"
+        onClick={() => setConnectionOpen(true)}
       >
+        <HugeiconsIcon icon={ConnectIcon} strokeWidth={2} className="size-4" />
         <span
-          className={cn("size-2 shrink-0 rounded-full", dotClass(state))}
+          className={cn(
+            "absolute top-1 right-1 size-1.5 rounded-full",
+            dotClass(state)
+          )}
           aria-hidden
         />
-        {labelFor(state, health?.version ?? null)}
-      </div>
-      <button
-        type="button"
-        className="inline-flex h-8 max-w-56 items-center truncate rounded-lg border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-        data-testid="helper-device"
-        title={deviceLabel}
+        <span className="sr-only" aria-live="polite">
+          {statusLabel}
+        </span>
+      </HeaderIconButton>
+
+      <HeaderIconButton
+        label={deviceLabel}
+        testId="helper-device"
         disabled={state !== "connected" || !hardware}
         onClick={() => setDeviceOpen(true)}
       >
-        {deviceLabel}
-      </button>
+        <HugeiconsIcon
+          icon={gpu && !usingCpu ? GpuIcon : CpuIcon}
+          strokeWidth={2}
+          className="size-4"
+        />
+      </HeaderIconButton>
+
+      <Dialog open={connectionOpen} onOpenChange={setConnectionOpen}>
+        <DialogContent data-testid="helper-connection-dialog">
+          <DialogHeader>
+            <DialogTitle>Helper connection</DialogTitle>
+            <DialogDescription>
+              {state === "connected"
+                ? "You are connected to your local TTS helper backend."
+                : statusLabel}
+            </DialogDescription>
+          </DialogHeader>
+          <dl className="grid gap-3 text-sm">
+            <div className="grid gap-1">
+              <dt className="text-muted-foreground">Status</dt>
+              <dd className="flex items-center gap-2 font-medium">
+                <span
+                  className={cn("size-2 rounded-full", dotClass(state))}
+                  aria-hidden
+                />
+                {statusLabel}
+              </dd>
+            </div>
+            <div className="grid gap-1">
+              <dt className="text-muted-foreground">Portal</dt>
+              <dd className="font-mono text-xs break-all">{portalUrl}</dd>
+            </div>
+            <div className="grid gap-1">
+              <dt className="text-muted-foreground">Version</dt>
+              <dd>{version ? `v${version}` : "—"}</dd>
+            </div>
+          </dl>
+          {needsAction ? (
+            <DialogFooter className="sm:justify-start">
+              <a
+                href={download.href}
+                download
+                className={cn(buttonVariants({ size: "sm" }))}
+              >
+                {state === "outdated" ? "Update helper" : "Install helper"}
+              </a>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={openHelper}
+              >
+                Open helper
+              </Button>
+            </DialogFooter>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={deviceOpen} onOpenChange={setDeviceOpen}>
         <DialogContent data-testid="helper-device-dialog">
           <DialogHeader>
@@ -151,6 +263,18 @@ export function HelperStatus() {
               {hardware?.forceCpu ? " (CPU forced)" : ""}.
             </DialogDescription>
           </DialogHeader>
+          <dl className="grid gap-3 text-sm">
+            <div className="grid gap-1">
+              <dt className="text-muted-foreground">Active</dt>
+              <dd className="font-medium">{deviceLabel}</dd>
+            </div>
+            {gpu ? (
+              <div className="grid gap-1">
+                <dt className="text-muted-foreground">GPU</dt>
+                <dd className="font-medium">{gpu.deviceName}</dd>
+              </div>
+            ) : null}
+          </dl>
           <DialogFooter className="sm:justify-start">
             <Button
               type="button"
@@ -159,7 +283,11 @@ export function HelperStatus() {
               disabled={savingDevice}
               onClick={() => void chooseDevice(true)}
             >
-              <HugeiconsIcon icon={CpuIcon} strokeWidth={2} data-icon="inline-start" />
+              <HugeiconsIcon
+                icon={CpuIcon}
+                strokeWidth={2}
+                data-icon="inline-start"
+              />
               Use CPU
             </Button>
             <Button
@@ -169,26 +297,17 @@ export function HelperStatus() {
               disabled={savingDevice || !gpu}
               onClick={() => void chooseDevice(false)}
             >
+              <HugeiconsIcon
+                icon={GpuIcon}
+                strokeWidth={2}
+                data-icon="inline-start"
+              />
               Use GPU
               {gpu ? ` · ${gpu.deviceName}` : ""}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {needsAction ? (
-        <>
-          <a
-            href={download.href}
-            download
-            className={cn(buttonVariants({ size: "sm" }))}
-          >
-            {state === "outdated" ? "Update helper" : "Install helper"}
-          </a>
-          <Button type="button" size="sm" variant="outline" onClick={openHelper}>
-            Open helper
-          </Button>
-        </>
-      ) : null}
     </div>
   )
 }

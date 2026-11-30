@@ -20,6 +20,7 @@ import {
   type VoiceViewId,
 } from "@/components/browse/browse-voice-card"
 import { useSetInsetAside } from "@/components/inset-aside"
+import { useShellActivity } from "@/components/shell-activity/shell-activity"
 import { VoteButton } from "@/components/votes/vote-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -303,6 +304,7 @@ function FilterPanel({
 function SampleRow({
   label,
   voiceId,
+  voiceName,
   kind,
   available,
   testId,
@@ -310,6 +312,7 @@ function SampleRow({
 }: {
   label: string
   voiceId: string
+  voiceName: string
   kind: VoiceSampleKind
   available: boolean
   testId: string
@@ -340,7 +343,7 @@ function SampleRow({
     <div className="flex flex-col gap-1">
       <button
         type="button"
-        onClick={() => void player.toggle(voiceId, kind)}
+        onClick={() => void player.toggle(voiceId, kind, voiceName)}
         disabled={installing}
         data-testid={testId}
         className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 text-left text-base text-foreground transition-colors hover:bg-muted/50 disabled:opacity-70"
@@ -382,6 +385,7 @@ function VoiceInspector({
   player: ReturnType<typeof useVoiceSamplePlayer>
 }) {
   const { state } = useHelperStatus()
+  const shellActivity = useShellActivity()
   const [modelStatus, setModelStatus] = React.useState<
     "loading" | "missing" | "installed"
   >("loading")
@@ -419,14 +423,18 @@ function VoiceInspector({
   }, [state, voice.modelId])
 
   async function onInstall() {
+    const downloadId = `model:${voice.modelId}`
     setInstalling(true)
     setInstallError(null)
+    shellActivity.startDownload(downloadId, "Model install", voice.modelId)
     const result = await installHelperModel(voice.modelId)
     setInstalling(false)
     if (!result.ok) {
       setInstallError(result.error)
+      shellActivity.failDownload(downloadId, result.error)
       return
     }
+    shellActivity.finishDownload(downloadId)
     setModelStatus("installed")
   }
 
@@ -572,6 +580,7 @@ function VoiceInspector({
             <SampleRow
               label="Original sample"
               voiceId={voice.id}
+              voiceName={voice.name}
               kind="original"
               available
               testId="sample-original"
@@ -581,6 +590,7 @@ function VoiceInspector({
           <SampleRow
             label="Processed sample"
             voiceId={voice.id}
+            voiceName={voice.name}
             kind="processed"
             available={voice.hasProcessedSample}
             testId="sample-processed"
@@ -915,7 +925,7 @@ export function BrowseVoices({
                     }
                     setSelectedId(voice.id)
                     if (voice.hasProcessedSample) {
-                      void samplePlayer.play(voice.id, "processed")
+                      void samplePlayer.play(voice.id, "processed", voice.name)
                     }
                   }}
                   checked={checkedIds.has(voice.id)}

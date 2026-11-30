@@ -19,6 +19,10 @@ import { VoteButton } from "@/components/votes/vote-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { easeInOutTransition } from "@/lib/animation"
 import { DELIVERY_LABELS } from "@/lib/voice-affordability"
+import {
+  stripLocaleFromVoiceName,
+  voiceLanguageDisplay,
+} from "@/lib/voice-language-display"
 import { cn } from "@/lib/utils"
 import type { VoteState } from "@/db/votes"
 import type { VoiceCard } from "@/db/voice-types"
@@ -86,6 +90,8 @@ const FOCUS = "focus-visible:after:outline-ring"
 
 const GENDER_TAG_NAMES = new Set<string>(["Female", "Male"])
 const DELIVERY_TAG_NAMES = new Set<string>(Object.values(DELIVERY_LABELS))
+/** Flag emoji size on voice cards — tweak this class to resize. */
+const LANGUAGE_FLAG_SIZE = "text-[1.15rem]"
 
 function voiceAccent(gender: string | undefined): string {
   if (gender === "Female") return "oklch(0.62 0.15 40)"
@@ -144,7 +150,38 @@ function Body({
   )
 }
 
+function displayVoiceName(p: CardParts): string {
+  return stripLocaleFromVoiceName(p.voice.name, p.language)
+}
+
+function LanguageMark({
+  language,
+  className,
+}: {
+  language: string | undefined
+  className?: string
+}) {
+  const display = voiceLanguageDisplay(language)
+  if (!language) return <span className={className}>—</span>
+  if (!display) return <span className={className}>{language}</span>
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 normal-case tracking-normal",
+        className
+      )}
+      title={language}
+    >
+      <span aria-hidden className={cn("leading-none", LANGUAGE_FLAG_SIZE)}>
+        {display.flag}
+      </span>
+      <span>{display.prefix}</span>
+    </span>
+  )
+}
+
 function Name({ p, className }: SlotProps) {
+  const name = displayVoiceName(p)
   return (
     <span
       data-card-slot="name"
@@ -155,7 +192,7 @@ function Name({ p, className }: SlotProps) {
         className
       )}
     >
-      {p.voice.name}
+      {name}
     </span>
   )
 }
@@ -169,18 +206,35 @@ function GenderDot() {
   )
 }
 
-function metaLine(
-  p: CardParts,
-  include: { delivery?: boolean; model?: boolean } = {}
-): string {
-  return [
-    p.gender,
-    p.language,
-    include.delivery ? p.delivery : null,
-    include.model ? p.voice.modelName : null,
-  ]
-    .filter(Boolean)
-    .join(" · ")
+function MetaLine({
+  p,
+  include = {},
+  className,
+}: {
+  p: CardParts
+  include?: { delivery?: boolean; model?: boolean }
+  className?: string
+}) {
+  const parts: React.ReactNode[] = []
+  if (p.gender) parts.push(<span key="gender">{p.gender}</span>)
+  if (p.language) {
+    parts.push(<LanguageMark key="lang" language={p.language} />)
+  }
+  if (include.delivery) parts.push(<span key="delivery">{p.delivery}</span>)
+  if (include.model) {
+    parts.push(<span key="model">{p.voice.modelName}</span>)
+  }
+  if (parts.length === 0) return null
+  return (
+    <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+      {parts.map((part, index) => (
+        <React.Fragment key={`meta-${index}`}>
+          {index > 0 ? <span aria-hidden>·</span> : null}
+          {part}
+        </React.Fragment>
+      ))}
+    </span>
+  )
 }
 
 /** Fixed-size state marker, so selecting a card never reflows it. */
@@ -253,7 +307,6 @@ function Check({ p, className }: SlotProps) {
 /* -------------------------------------------------------------------------- */
 
 function CardsView({ p }: { p: CardParts }) {
-  const meta = metaLine(p)
   return (
     <>
       <Body p={p} className="flex flex-1 flex-col gap-1.5 p-3">
@@ -264,10 +317,10 @@ function CardsView({ p }: { p: CardParts }) {
               SECONDARY
             )}
           >
-            {meta ? (
+            {p.gender || p.language ? (
               <>
-                <GenderDot />
-                <span className="truncate">{meta}</span>
+                {p.gender ? <GenderDot /> : null}
+                <MetaLine p={p} className="truncate" />
               </>
             ) : null}
           </span>
@@ -299,9 +352,11 @@ function CompactView({ p }: { p: CardParts }) {
       <Check p={p} />
       <Body p={p} className="flex flex-1 flex-col py-0.5">
         <Name p={p} className="truncate text-base leading-snug" />
-        <span className={cn("block truncate text-xs", SECONDARY)}>
-          {metaLine(p, { delivery: true, model: true })}
-        </span>
+        <MetaLine
+          p={p}
+          include={{ delivery: true, model: true }}
+          className={cn("truncate text-xs", SECONDARY)}
+        />
       </Body>
       <Actions p={p} />
     </>
@@ -327,9 +382,11 @@ function TableView({ p }: { p: CardParts }) {
         <PreviewGlyph p={p} />
         <span className="block min-w-0">
           <Name p={p} className="truncate text-base leading-snug" />
-          <span className={cn("block truncate text-xs @2xl:hidden", SECONDARY)}>
-            {metaLine(p, { delivery: true, model: true })}
-          </span>
+          <MetaLine
+            p={p}
+            include={{ delivery: true, model: true }}
+            className={cn("truncate text-xs @2xl:hidden", SECONDARY)}
+          />
           <span className={cn("hidden truncate text-xs @2xl:block", SECONDARY)}>
             {p.voice.modelName}
           </span>
@@ -338,7 +395,9 @@ function TableView({ p }: { p: CardParts }) {
           {p.gender ? <GenderDot /> : null}
           <span className="truncate">{p.gender ?? "—"}</span>
         </span>
-        <span className={cell}>{p.language ?? "—"}</span>
+        <span className={cell}>
+          <LanguageMark language={p.language} />
+        </span>
         <span className={cell}>{p.delivery}</span>
       </Body>
       {p.hasActionsColumn ? (
@@ -528,7 +587,9 @@ export function VoiceViewSwitch({
 }) {
   return (
     <fieldset className="flex flex-col gap-2.5">
-      <legend className="text-sm font-medium text-muted-foreground">View</legend>
+      <legend className="text-sm font-medium text-muted-foreground">
+        View as
+      </legend>
       <div
         role="radiogroup"
         aria-label="Voice view"

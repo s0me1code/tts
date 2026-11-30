@@ -39,6 +39,7 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
   const shell = useShellActivityOptional()
   const audioRef = React.useRef<HTMLAudioElement | null>(null)
   const activeKeyRef = React.useRef<SamplePlayerKey | null>(null)
+  const titleByVoiceIdRef = React.useRef<Map<string, string>>(new Map())
   const [activeKey, setActiveKey] = React.useState<SamplePlayerKey | null>(null)
   const [playing, setPlaying] = React.useState(false)
   const [installingKey, setInstallingKey] =
@@ -62,7 +63,11 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
   }, [])
 
   const playRef = React.useRef<
-    (voiceId: string, kind: VoiceSampleKind) => Promise<void>
+    (
+      voiceId: string,
+      kind: VoiceSampleKind,
+      title?: string
+    ) => Promise<void>
   >(async () => {})
 
   const publishNowPlaying = React.useCallback(
@@ -70,9 +75,13 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
       const activity = shellRef.current
       if (!activity) return
       const [voiceId, kind] = key.split(":")
+      const title =
+        (voiceId && titleByVoiceIdRef.current.get(voiceId)) ||
+        voiceId ||
+        key
       activity.setNowPlaying({
         id: sampleNowPlayingId(key),
-        title: voiceId ?? key,
+        title,
         subtitle: sampleSubtitle(kind),
         playing: isPlaying,
         onTogglePlay: () => {
@@ -82,7 +91,8 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
           }
           void playRef.current(
             voiceId ?? "",
-            (kind as VoiceSampleKind) || "processed"
+            (kind as VoiceSampleKind) || "processed",
+            titleByVoiceIdRef.current.get(voiceId ?? "")
           )
         },
         onStop: stop,
@@ -110,11 +120,16 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
   }, [])
 
   const play = React.useCallback(
-    async (voiceId: string, kind: VoiceSampleKind) => {
+    async (voiceId: string, kind: VoiceSampleKind, title?: string) => {
       const audio = audioRef.current
       if (!audio) return
       const key = samplePlayerKey(voiceId, kind)
       const activity = shellRef.current
+      if (title?.trim()) {
+        titleByVoiceIdRef.current.set(voiceId, title.trim())
+      }
+      const displayTitle =
+        titleByVoiceIdRef.current.get(voiceId) ?? title?.trim() ?? voiceId
 
       // Site stream first so audio.play() stays under the click gesture.
       try {
@@ -140,7 +155,7 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
       const downloadId = sampleDownloadId(key)
       setInstallingKey(key)
       if (!alreadyCached) {
-        activity?.startDownload(downloadId, "Voice sample", voiceId)
+        activity?.startDownload(downloadId, "Voice sample", displayTitle)
       }
       const result = await installVoiceSample(
         voiceId,
@@ -156,7 +171,6 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
       }
       if (!alreadyCached) {
         if (result.cached) {
-          // Probe missed a cache hit — drop the dock quietly.
           activity?.dismissDownload(downloadId)
         } else {
           activity?.finishDownload(downloadId)
@@ -174,13 +188,13 @@ export function useVoiceSamplePlayer(helperConnected: boolean) {
   playRef.current = play
 
   const toggle = React.useCallback(
-    async (voiceId: string, kind: VoiceSampleKind) => {
+    async (voiceId: string, kind: VoiceSampleKind, title?: string) => {
       const key = samplePlayerKey(voiceId, kind)
       if (playing && activeKey === key) {
         stop()
         return
       }
-      await play(voiceId, kind)
+      await play(voiceId, kind, title)
     },
     [activeKey, play, playing, stop]
   )

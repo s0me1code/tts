@@ -22,24 +22,16 @@ export const navIconVariants: Variants = {
   hide: { x: 24 },
 }
 
-/** Sidebar dock shell: expands/collapses; child uses shellDockSlideVariants. */
-export const shellDockVariants: Variants = {
-  show: {
-    height: "auto",
-  },
-  hide: {
-    height: 0,
-  },
-}
-
-/** Inner dock content: slides up from below / back down. */
-export const shellDockSlideVariants: Variants = {
+/** Header activity: slides up from below / returns down. */
+export const headerActivityVariants: Variants = {
   show: {
     y: 0,
     opacity: 1,
+    pointerEvents: "auto",
   },
   hide: {
-    y: 24,
+    y: 12,
     opacity: 0,
+    pointerEvents: "none",
   },
 }
