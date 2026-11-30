@@ -1,28 +1,43 @@
+import type { VoiceDelivery } from "@/lib/voice-affordability"
+
 export const BROWSE_VOICE_FILTERS_KEY = "tts.browse-voices.filters"
 
 export type BrowseVoiceFilters = {
   search: string
   genders: string[]
   languages: string[]
+  deliveries: VoiceDelivery[]
+  engines: string[]
 }
 
 export const EMPTY_BROWSE_VOICE_FILTERS: BrowseVoiceFilters = {
   search: "",
   genders: [],
   languages: [],
+  deliveries: [],
+  engines: [],
 }
 
 export function parseBrowseVoiceFilters(
   params: URLSearchParams
 ): BrowseVoiceFilters | null {
   const hasAny =
-    params.has("q") || params.has("gender") || params.has("lang")
+    params.has("q") ||
+    params.has("gender") ||
+    params.has("lang") ||
+    params.has("delivery") ||
+    params.has("engine")
   if (!hasAny) return null
 
   return {
     search: params.get("q")?.trim() ?? "",
     genders: splitMulti(params.getAll("gender")),
     languages: splitMulti(params.getAll("lang")),
+    deliveries: splitMulti(params.getAll("delivery")).filter(
+      (v): v is VoiceDelivery =>
+        v === "local" || v === "cloud" || v === "nc"
+    ),
+    engines: splitMulti(params.getAll("engine")),
   }
 }
 
@@ -37,6 +52,12 @@ export function browseVoiceFiltersToSearchParams(
   }
   for (const language of filters.languages) {
     if (language) params.append("lang", language)
+  }
+  for (const delivery of filters.deliveries) {
+    if (delivery) params.append("delivery", delivery)
+  }
+  for (const engine of filters.engines) {
+    if (engine) params.append("engine", engine)
   }
   return params
 }
@@ -57,6 +78,15 @@ export function readStoredBrowseVoiceFilters(): BrowseVoiceFilters | null {
       languages: Array.isArray(record.languages)
         ? record.languages.filter((v): v is string => typeof v === "string")
         : [],
+      deliveries: Array.isArray(record.deliveries)
+        ? record.deliveries.filter(
+            (v): v is VoiceDelivery =>
+              v === "local" || v === "cloud" || v === "nc"
+          )
+        : [],
+      engines: Array.isArray(record.engines)
+        ? record.engines.filter((v): v is string => typeof v === "string")
+        : [],
     }
   } catch {
     return null
@@ -70,7 +100,9 @@ export function writeStoredBrowseVoiceFilters(
   const empty =
     !filters.search.trim() &&
     filters.genders.length === 0 &&
-    filters.languages.length === 0
+    filters.languages.length === 0 &&
+    filters.deliveries.length === 0 &&
+    filters.engines.length === 0
   if (empty) {
     window.localStorage.removeItem(BROWSE_VOICE_FILTERS_KEY)
     return
@@ -81,6 +113,8 @@ export function writeStoredBrowseVoiceFilters(
       search: filters.search,
       genders: filters.genders,
       languages: filters.languages,
+      deliveries: filters.deliveries,
+      engines: filters.engines,
     })
   )
 }

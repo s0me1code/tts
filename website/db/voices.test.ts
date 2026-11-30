@@ -3,8 +3,10 @@ import { eq } from "drizzle-orm"
 import { resolve } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
 
+import { AZURE_MODEL_ID, AZURE_SPEAKERS } from "./azure-voices"
 import { db } from "./index"
 import { KOKORO_MODEL_ID, KOKORO_SPEAKERS } from "./kokoro-voices"
+import { PIPER_MODEL_ID, PIPER_SPEAKERS } from "./piper-voices"
 import {
   QWEN_ALIGNER_MODEL_ID,
   QWEN_SPEAKERS,
@@ -15,7 +17,9 @@ import {
   getVoiceInstallInfo,
   getVoiceSampleObjectKey,
   listVoiceCards,
+  seedAzureCatalog,
   seedKokoroCatalog,
+  seedPiperCatalog,
   seedQwenCatalog,
   setVoiceProcessedSampleKey,
 } from "./voices"
@@ -148,5 +152,41 @@ describe("Qwen catalog against hosted Postgres", () => {
     const aidenDe = rows.find((r) => r.engineVoiceId === "de_Aiden")
     expect(aidenDe).toBeTruthy()
     expect(aidenDe!.name).toContain("Aiden")
+  })
+})
+
+describe("Piper and Azure catalogs against hosted Postgres", () => {
+  beforeAll(async () => {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is required for voice tests")
+    }
+    await seedPiperCatalog({ force: true })
+    await seedAzureCatalog({ force: true })
+  }, 120_000)
+
+  it("seeds Piper German voices with local affordability on cards", async () => {
+    const rows = await db()
+      .select()
+      .from(voices)
+      .where(eq(voices.modelId, PIPER_MODEL_ID))
+    expect(rows.length).toBe(PIPER_SPEAKERS.length)
+    const cards = await listVoiceCards()
+    const thorsten = cards.find(
+      (c) => c.engineVoiceId === "de_DE-thorsten-medium"
+    )
+    expect(thorsten?.delivery).toBe("local")
+    expect(thorsten?.engine).toBe("piper")
+  })
+
+  it("seeds Azure German neural voices as cloud delivery", async () => {
+    const rows = await db()
+      .select()
+      .from(voices)
+      .where(eq(voices.modelId, AZURE_MODEL_ID))
+    expect(rows.length).toBe(AZURE_SPEAKERS.length)
+    const cards = await listVoiceCards()
+    const katja = cards.find((c) => c.engineVoiceId === "de-DE-KatjaNeural")
+    expect(katja?.delivery).toBe("cloud")
+    expect(katja?.freeTierNote).toMatch(/0\.5M/)
   })
 })

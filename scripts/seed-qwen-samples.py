@@ -31,24 +31,41 @@ HELPER = ROOT / "helper"
 
 QWEN_TTS_MODEL_ID = "qwen3-tts-0.6b"
 
-GERMAN_PHRASE = (
-    "Vielleicht war das der Unterschied zwischen einem Jugendlichen und einem Mann. "
-    "Er ließ auf dieser Suche auch viele kostbare Dinge zurück … "
-    "Dinge, von denen er sich nicht trennen wollte."
-)
-
-# German catalog slice only (this pass).
-ENGINE_VOICE_IDS = [
-    "de_Vivian",
-    "de_Serena",
-    "de_Uncle_Fu",
-    "de_Dylan",
-    "de_Eric",
-    "de_Ryan",
-    "de_Aiden",
-    "de_Ono_Anna",
-    "de_Sohee",
+SPEAKERS = [
+    "Vivian",
+    "Serena",
+    "Uncle_Fu",
+    "Dylan",
+    "Eric",
+    "Ryan",
+    "Aiden",
+    "Ono_Anna",
+    "Sohee",
 ]
+
+# Default pass is German; --lang expands to other CustomVoice languages.
+PHRASE_BY_LANG = {
+    "de": (
+        "Vielleicht war das der Unterschied zwischen einem Jugendlichen und einem Mann. "
+        "Er ließ auf dieser Suche auch viele kostbare Dinge zurück … "
+        "Dinge, von denen er sich nicht trennen wollte."
+    ),
+    "en": (
+        "Maybe that was the difference between a youth and a man. "
+        "He was leaving many precious things behind in this pursuit, as well... "
+        "things he was not willing to part with."
+    ),
+    "zh": "或许，那就是少年与男人之间的差别。在这场追求中，他也正把许多珍贵的东西留在身后……那些他并不愿割舍的东西。",
+    "ja": "もしかすると、それが若者と大人の違いだったのかもしれない。この追求の中で、彼は多くの大切なものを後ろに残していくことになった……手放したくないものまでも。",
+    "ko": "어쩌면 그것이 청년과 어른의 차이였을지도 모른다. 이 추구 속에서 그는 많은 소중한 것들을 뒤로 남기고 있었다… 놓고 싶지 않은 것들까지도.",
+    "fr": "Peut-être que c'était là la différence entre un jeune et un homme. Il laissait derrière lui bien des choses précieuses dans cette quête aussi... des choses dont il n'était pas prêt à se séparer.",
+    "ru": "Возможно, в этом и была разница между юношей и мужчиной. В этом стремлении он оставлял позади много дорогого… то, с чем не хотел расставаться.",
+    "pt": "Talvez aquela fosse a diferença entre um jovem e um homem. Ele estava deixando para trás muitas coisas preciosas nessa busca também... coisas das quais não estava disposto a se despedir.",
+    "es": "Tal vez esa era la diferencia entre un joven y un hombre. Dejaba atrás muchas cosas preciosas en esta búsqueda también... cosas de las que no estaba dispuesto a desprenderse.",
+    "it": "Forse quella era la differenza tra un giovane e un uomo. Lasciava dietro di sé molte cose preziose in questo inseguimento, anche... cose da cui non era disposto a separarsi.",
+}
+
+GERMAN_PHRASE = PHRASE_BY_LANG["de"]
 
 
 def load_dotenv() -> None:
@@ -251,7 +268,13 @@ def main() -> int:
         "--only",
         action="append",
         dest="only",
-        help="Limit to one or more German engine_voice_id values (repeatable)",
+        help="Limit to one or more engine_voice_id values (repeatable)",
+    )
+    parser.add_argument(
+        "--lang",
+        action="append",
+        dest="langs",
+        help="Language code(s) to seed (default: de). Use 'all' for every phrase lang.",
     )
     args = parser.parse_args()
     load_dotenv()
@@ -277,12 +300,19 @@ def main() -> int:
             "Need wrangler on PATH or R2_ACCOUNT_ID + R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY"
         )
 
-    voices = args.only or ENGINE_VOICE_IDS
+    if args.only:
+        voices = args.only
+    else:
+        langs = args.langs or ["de"]
+        if "all" in langs:
+            langs = list(PHRASE_BY_LANG)
+        voices = [f"{lang}_{speaker}" for lang in langs for speaker in SPEAKERS]
+
     for engine_voice_id in voices:
-        if not engine_voice_id.startswith("de_"):
-            raise SystemExit(
-                f"this seed pass is German-only; refused {engine_voice_id!r}"
-            )
+        lang = engine_voice_id.split("_", 1)[0]
+        phrase = PHRASE_BY_LANG.get(lang)
+        if not phrase:
+            raise SystemExit(f"no sample phrase for lang {lang!r} ({engine_voice_id})")
         key = sample_key(engine_voice_id)
         exists = (
             object_exists_s3(key, bucket)
@@ -298,7 +328,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             result = synthesize(
-                GERMAN_PHRASE,
+                phrase,
                 engine_voice_id,
                 device=torch_device,
                 outfile_name=f"sample-{engine_voice_id}.wav",
@@ -315,7 +345,7 @@ def main() -> int:
         update_postgres(engine_voice_id, key)
         print(f"db ok {engine_voice_id}")
 
-    print(f"done ({len(voices)} German voices)")
+    print(f"done ({len(voices)} voices)")
     return 0
 
 

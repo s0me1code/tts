@@ -13,16 +13,41 @@ from app.engines.common import (
     SynthesisCancelled,
     UnknownVoiceError,
 )
+from app.engines import azure_tts as azure_engine
+from app.engines import chatterbox as chatterbox_engine
+from app.engines import google_tts as google_engine
 from app.engines import kokoro as kokoro_engine
+from app.engines import piper as piper_engine
+from app.engines import polly_tts as polly_engine
 from app.engines import qwen3 as qwen3_engine
+from app.engines import xtts as xtts_engine
 from app.hardware import resolve_selected, torch_device_for_backend
 from app.local_db import db
 from app.models_registry import (
+    AZURE_MODEL_ID,
+    CHATTERBOX_MODEL_ID,
+    GOOGLE_MODEL_ID,
     KOKORO_MODEL_ID,
+    PIPER_MODEL_ID,
+    POLLY_MODEL_ID,
     QWEN_ALIGNER_MODEL_ID,
     QWEN_TTS_MODEL_ID,
+    XTTS_MODEL_ID,
     ModelNotInstalledError,
     is_installed,
+)
+
+_SYNTH_MODEL_IDS = frozenset(
+    {
+        KOKORO_MODEL_ID,
+        QWEN_TTS_MODEL_ID,
+        PIPER_MODEL_ID,
+        CHATTERBOX_MODEL_ID,
+        XTTS_MODEL_ID,
+        AZURE_MODEL_ID,
+        GOOGLE_MODEL_ID,
+        POLLY_MODEL_ID,
+    }
 )
 from app.playlists import add_playlist_item, get_playlist
 from app.processing_runs import insert_processing_run
@@ -247,6 +272,60 @@ def synthesize_for_model(
             on_progress=on_progress,
             word_timestamps=word_timestamps,
         )
+    if model_id == PIPER_MODEL_ID:
+        return piper_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+        )
+    if model_id == CHATTERBOX_MODEL_ID:
+        return chatterbox_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+        )
+    if model_id == XTTS_MODEL_ID:
+        return xtts_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+        )
+    if model_id == AZURE_MODEL_ID:
+        return azure_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+        )
+    if model_id == GOOGLE_MODEL_ID:
+        return google_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+        )
+    if model_id == POLLY_MODEL_ID:
+        return polly_engine.synthesize(
+            text,
+            engine_voice_id,
+            device=device,
+            outfile_name=outfile_name,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+        )
     raise JobValidationError(f"unknown model: {model_id}")
 
 
@@ -286,7 +365,7 @@ def enqueue_job(
         raise JobValidationError("engine_voice_id is required")
     if not model_id.strip():
         raise JobValidationError("model_id is required")
-    if model_id not in {KOKORO_MODEL_ID, QWEN_TTS_MODEL_ID}:
+    if model_id not in _SYNTH_MODEL_IDS:
         raise JobValidationError(f"unknown model: {model_id}")
     if chapter is not None and int(chapter) < 1:
         raise JobValidationError("chapter must be >= 1")

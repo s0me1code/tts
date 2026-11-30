@@ -308,6 +308,106 @@ export async function uninstallHelperModel(
   }
 }
 
+export type CloudCredentialStatus = {
+  provider: string
+  modelId: string
+  configured: boolean
+  fields: string[]
+}
+
+export async function fetchCloudCredentialStatus(
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<CloudCredentialStatus[] | null> {
+  try {
+    const res = await fetch(`${baseUrl}/cloud-credentials`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    })
+    if (!res.ok) return null
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) return null
+    const providers = (body as Record<string, unknown>).providers
+    if (!Array.isArray(providers)) return null
+    const out: CloudCredentialStatus[] = []
+    for (const row of providers) {
+      if (typeof row !== "object" || row === null) continue
+      const record = row as Record<string, unknown>
+      if (
+        typeof record.provider !== "string" ||
+        typeof record.model_id !== "string" ||
+        typeof record.configured !== "boolean" ||
+        !Array.isArray(record.fields)
+      ) {
+        continue
+      }
+      out.push({
+        provider: record.provider,
+        modelId: record.model_id,
+        configured: record.configured,
+        fields: record.fields.filter((f): f is string => typeof f === "string"),
+      })
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+export async function putCloudCredentials(
+  provider: string,
+  fields: Record<string, string>,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${baseUrl}/cloud-credentials`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ provider, fields }),
+      signal,
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `save failed (${res.status})`),
+      }
+    }
+    return { ok: true }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "save failed",
+    }
+  }
+}
+
+export async function deleteCloudCredentials(
+  provider: string,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${baseUrl}/cloud-credentials/${encodeURIComponent(provider)}`,
+      { method: "DELETE", cache: "no-store", signal }
+    )
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `clear failed (${res.status})`),
+      }
+    }
+    return { ok: true }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "clear failed",
+    }
+  }
+}
+
 export function formatModelSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
   const kb = bytes / 1024

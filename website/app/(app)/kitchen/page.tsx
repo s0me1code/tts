@@ -5,14 +5,12 @@ import {
 } from "@/db/collections"
 import {
   listVoiceCards,
-  seedKokoroCatalog,
-  seedQwenCatalog,
+  seedAllVoiceCatalogs,
 } from "@/db/voices"
 import { getOptionalAccount } from "@/lib/auth"
 
 export default async function Page() {
-  await seedKokoroCatalog()
-  await seedQwenCatalog()
+  await seedAllVoiceCatalogs()
   const account = await getOptionalAccount()
   const voices = await listVoiceCards()
 

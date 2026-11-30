@@ -28,6 +28,12 @@ from app.jobs import (
     synthesize_for_model,
 )
 from app.meta import helper_channel, helper_version
+from app.cloud_credentials import (
+    clear_cloud_credentials,
+    ensure_cloud_credentials_table,
+    list_cloud_credential_status,
+    set_cloud_credentials,
+)
 from app.models_registry import (
     KOKORO_MODEL_ID,
     ModelNotInstalledError,
@@ -74,8 +80,18 @@ app.add_middleware(
 )
 
 
+@app.on_event("startup")
+def _startup() -> None:
+    ensure_cloud_credentials_table()
+
+
 class InstallBody(BaseModel):
     model_id: str = Field(min_length=1)
+
+
+class CloudCredentialsBody(BaseModel):
+    provider: str = Field(min_length=1)
+    fields: dict[str, str]
 
 
 class SynthesizeBody(BaseModel):
@@ -166,6 +182,26 @@ def models_install(body: InstallBody) -> dict[str, str]:
 def models_uninstall(model_id: str) -> dict[str, str]:
     uninstall_model(model_id)
     return {"model_id": model_id, "status": "removed"}
+
+
+@app.get("/cloud-credentials")
+def cloud_credentials_status() -> dict:
+    return {"providers": list_cloud_credential_status()}
+
+
+@app.put("/cloud-credentials")
+def cloud_credentials_put(body: CloudCredentialsBody) -> dict:
+    try:
+        set_cloud_credentials(body.provider, body.fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"provider": body.provider, "configured": True}
+
+
+@app.delete("/cloud-credentials/{provider}")
+def cloud_credentials_delete(provider: str) -> dict[str, str]:
+    clear_cloud_credentials(provider)
+    return {"provider": provider, "status": "removed"}
 
 
 @app.post("/synthesize")

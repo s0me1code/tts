@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
 
+import { affordabilityForVoice } from "@/lib/voice-affordability"
 import {
   emptyTierBoard,
   isTierListTier,
@@ -125,6 +126,7 @@ async function loadVoicesByIds(
       name: voices.name,
       modelId: voices.modelId,
       modelName: models.name,
+      engine: models.engine,
       engineVoiceId: voices.engineVoiceId,
       originalSampleKey: voices.originalSampleKey,
       processedSampleKey: voices.processedSampleKey,
@@ -145,15 +147,23 @@ async function loadVoicesByIds(
       }
       continue
     }
+    const afford = affordabilityForVoice({
+      modelId: row.modelId,
+      engine: row.engine,
+    })
     byId[row.id] = {
       id: row.id,
       name: row.name,
       modelId: row.modelId,
       modelName: row.modelName,
+      engine: row.engine,
       engineVoiceId: row.engineVoiceId,
       hasOriginalSample: Boolean(row.originalSampleKey),
       hasProcessedSample: Boolean(row.processedSampleKey),
       tags: row.tagName ? [row.tagName] : [],
+      delivery: afford.delivery,
+      freeTierNote: afford.freeTierNote,
+      tryUrl: afford.tryUrl,
     }
   }
   return byId

@@ -11,9 +11,13 @@ function voice(id: string): VoiceCard {
     tags: [],
     modelId: "kokoro-82m",
     modelName: "Kokoro",
+    engine: "kokoro",
     engineVoiceId: id,
     hasOriginalSample: false,
     hasProcessedSample: false,
+    delivery: "local",
+    freeTierNote: "Local · $0 after install (disk / GPU only)",
+    tryUrl: null,
   }
 }
 

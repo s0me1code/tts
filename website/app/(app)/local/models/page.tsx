@@ -1,13 +1,17 @@
 import { BrowseModels } from "@/components/browse/browse-models"
+import { CloudCredentialsPanel } from "@/components/local/cloud-credentials-panel"
 import {
   listCatalogModels,
-  seedKokoroCatalog,
-  seedQwenCatalog,
+  seedAllVoiceCatalogs,
 } from "@/db/voices"
 
 export default async function Page() {
-  await seedKokoroCatalog()
-  await seedQwenCatalog()
+  await seedAllVoiceCatalogs()
   const catalog = await listCatalogModels()
-  return <BrowseModels catalog={catalog} />
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-hidden">
+      <CloudCredentialsPanel />
+      <BrowseModels catalog={catalog} />
+    </div>
+  )
 }

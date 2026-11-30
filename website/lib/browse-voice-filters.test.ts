@@ -11,16 +11,22 @@ describe("browse voice filters", () => {
       search: "Heart",
       genders: ["Female"],
       languages: ["American English"],
+      deliveries: ["local", "cloud"],
+      engines: ["kokoro", "azure"],
     })
     expect(params.get("q")).toBe("Heart")
     expect(params.getAll("gender")).toEqual(["Female"])
     expect(params.getAll("lang")).toEqual(["American English"])
+    expect(params.getAll("delivery")).toEqual(["local", "cloud"])
+    expect(params.getAll("engine")).toEqual(["kokoro", "azure"])
 
     const parsed = parseBrowseVoiceFilters(params)
     expect(parsed).toEqual({
       search: "Heart",
       genders: ["Female"],
       languages: ["American English"],
+      deliveries: ["local", "cloud"],
+      engines: ["kokoro", "azure"],
     })
   })
 

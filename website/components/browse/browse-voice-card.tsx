@@ -18,6 +18,7 @@ import {
 import { VoteButton } from "@/components/votes/vote-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { easeInOutTransition } from "@/lib/animation"
+import { DELIVERY_LABELS } from "@/lib/voice-affordability"
 import { cn } from "@/lib/utils"
 import type { VoteState } from "@/db/votes"
 import type { VoiceCard } from "@/db/voice-types"
@@ -84,7 +85,7 @@ const CHECKBOX = "border-foreground/35 bg-background"
 const FOCUS = "focus-visible:after:outline-ring"
 
 const GENDER_TAG_NAMES = new Set<string>(["Female", "Male"])
-const DELIVERY_TAG_NAMES = new Set<string>(["Local", "Cloud", "Non-commercial"])
+const DELIVERY_TAG_NAMES = new Set<string>(Object.values(DELIVERY_LABELS))
 
 function voiceAccent(gender: string | undefined): string {
   if (gender === "Female") return "oklch(0.62 0.15 40)"
@@ -274,7 +275,7 @@ function CardsView({ p }: { p: CardParts }) {
         </span>
         <Name p={p} className="line-clamp-2 text-xl leading-tight" />
         <span className={cn("mt-auto block min-w-0 truncate pt-1.5 text-sm", SECONDARY)}>
-          {[p.voice.modelName, p.delivery].filter(Boolean).join(" · ")}
+          {p.voice.modelName} · {p.delivery}
         </span>
       </Body>
       {p.hasCheck || p.hasActions ? (
@@ -472,8 +473,7 @@ export function BrowseVoiceCard({
     language: voice.tags.find(
       (tag) => !GENDER_TAG_NAMES.has(tag) && !DELIVERY_TAG_NAMES.has(tag)
     ),
-    delivery:
-      voice.tags.find((tag) => DELIVERY_TAG_NAMES.has(tag)) ?? "",
+    delivery: DELIVERY_LABELS[voice.delivery],
     selected,
     playing,
     checked,

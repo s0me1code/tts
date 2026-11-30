@@ -3,6 +3,7 @@
 import * as React from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon, PlayIcon } from "@hugeicons/core-free-icons"
+
 import {
   AddToCollectionButton,
   type CollectionPickerItem,
@@ -33,6 +34,11 @@ import {
   writeStoredBrowseVoiceFilters,
 } from "@/lib/browse-voice-filters"
 import {
+  DELIVERY_FILTER_OPTIONS,
+  DELIVERY_LABELS,
+  type VoiceDelivery,
+} from "@/lib/voice-affordability"
+import {
   fetchInstalledModels,
   formatModelSize,
   installHelperModel,
@@ -51,12 +57,16 @@ import type { VoteState } from "@/db/votes"
 import type { VoiceCard, VoiceInstallInfo, VoiceSampleKind } from "@/db/voice-types"
 
 const GENDER_TAGS = ["Female", "Male"] as const
+const DELIVERY_TAG_NAMES = new Set(["Local", "Cloud", "Non-commercial"])
 
 function collectLanguages(voices: VoiceCard[]): string[] {
   const set = new Set<string>()
   for (const voice of voices) {
     for (const tag of voice.tags) {
-      if (!GENDER_TAGS.includes(tag as (typeof GENDER_TAGS)[number])) {
+      if (
+        !GENDER_TAGS.includes(tag as (typeof GENDER_TAGS)[number]) &&
+        !DELIVERY_TAG_NAMES.has(tag)
+      ) {
         set.add(tag)
       }
     }
@@ -64,11 +74,31 @@ function collectLanguages(voices: VoiceCard[]): string[] {
   return [...set].sort((a, b) => a.localeCompare(b))
 }
 
+function collectEngines(voices: VoiceCard[]): string[] {
+  const set = new Set<string>()
+  for (const voice of voices) {
+    if (voice.engine) set.add(voice.engine)
+  }
+  return [...set].sort((a, b) => a.localeCompare(b))
+}
+
+/** kokoro → Kokoro, qwen3-aligner → Qwen3 Aligner */
+function engineLabel(engine: string): string {
+  return engine
+    .split("-")
+    .map((part) =>
+      part.length === 0 ? part : part[0]!.toUpperCase() + part.slice(1)
+    )
+    .join(" ")
+}
+
 function voiceMatchesFilters(
   voice: VoiceCard,
   search: string,
   genders: Set<string>,
-  languages: Set<string>
+  languages: Set<string>,
+  deliveries: Set<VoiceDelivery>,
+  engines: Set<string>
 ): boolean {
   const q = search.trim().toLowerCase()
   if (q && !voice.name.toLowerCase().includes(q)) return false
@@ -76,9 +106,10 @@ function voiceMatchesFilters(
   if (languages.size > 0 && !voice.tags.some((t) => languages.has(t))) {
     return false
   }
+  if (deliveries.size > 0 && !deliveries.has(voice.delivery)) return false
+  if (engines.size > 0 && !engines.has(voice.engine)) return false
   return true
 }
-
 
 function FilterTag({
   label,
@@ -120,6 +151,11 @@ function FilterPanel({
   languages,
   selectedLanguages,
   onToggleLanguage,
+  deliveries,
+  onToggleDelivery,
+  engines,
+  selectedEngines,
+  onToggleEngine,
   onClear,
   activeCount,
   voiceCountLabel,
@@ -133,6 +169,11 @@ function FilterPanel({
   languages: string[]
   selectedLanguages: Set<string>
   onToggleLanguage: (tag: string) => void
+  deliveries: Set<VoiceDelivery>
+  onToggleDelivery: (tag: VoiceDelivery) => void
+  engines: string[]
+  selectedEngines: Set<string>
+  onToggleEngine: (engine: string) => void
   onClear: () => void
   activeCount: number
   voiceCountLabel: string
@@ -216,6 +257,40 @@ function FilterPanel({
                 selected={selectedLanguages.has(tag)}
                 onToggle={() => onToggleLanguage(tag)}
                 testId={`filter-language-${tag.toLowerCase().replace(/\s+/g, "-")}`}
+              />
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2.5">
+          <legend className="text-sm font-medium text-muted-foreground">
+            Engine
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {engines.map((engine) => (
+              <FilterTag
+                key={engine}
+                label={engineLabel(engine)}
+                selected={selectedEngines.has(engine)}
+                onToggle={() => onToggleEngine(engine)}
+                testId={`filter-engine-${engine}`}
+              />
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2.5">
+          <legend className="text-sm font-medium text-muted-foreground">
+            Delivery
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {DELIVERY_FILTER_OPTIONS.map((tag) => (
+              <FilterTag
+                key={tag}
+                label={DELIVERY_LABELS[tag]}
+                selected={deliveries.has(tag)}
+                onToggle={() => onToggleDelivery(tag)}
+                testId={`filter-delivery-${tag}`}
               />
             ))}
           </div>
@@ -383,6 +458,25 @@ function VoiceInspector({
                 {voice.name}
               </h3>
               <p className="text-base text-muted-foreground">{voice.modelName}</p>
+              {voice.freeTierNote ? (
+                <p
+                  className="text-sm text-muted-foreground"
+                  data-testid="voice-free-tier"
+                >
+                  {voice.freeTierNote}
+                </p>
+              ) : null}
+              {voice.tryUrl ? (
+                <a
+                  href={voice.tryUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm text-primary underline-offset-4 hover:underline"
+                  data-testid="voice-try-url"
+                >
+                  Try / docs
+                </a>
+              ) : null}
             </div>
             <div className="flex shrink-0 gap-1">
               <AddToCollectionButton
@@ -434,6 +528,15 @@ function VoiceInspector({
                     data-testid="model-status-loading"
                   >
                     Checking whether this model is installed…
+                  </p>
+                ) : voice.delivery === "cloud" ? (
+                  <p
+                    className="text-base text-muted-foreground"
+                    data-testid="model-cloud-byo"
+                  >
+                    {modelStatus === "installed"
+                      ? "Cloud credentials configured on this helper."
+                      : "Cloud pack — add BYO API keys on Local → Models (helper). Browse samples work without keys."}
                   </p>
                 ) : modelStatus === "installed" ? (
                   <p
@@ -490,6 +593,12 @@ function VoiceInspector({
             <Button type="button" disabled data-testid="model-action-loading">
               Checking model…
             </Button>
+          ) : voice.delivery === "cloud" ? (
+            <Button type="button" disabled data-testid="model-cloud-action">
+              {modelStatus === "installed"
+                ? "Cloud ready (BYO keys)"
+                : "Configure keys on Local → Models"}
+            </Button>
           ) : modelStatus === "missing" ? (
             <Button
               type="button"
@@ -514,7 +623,7 @@ function VoiceInspector({
   )
 }
 
-function toggleInSet(set: Set<string>, value: string): Set<string> {
+function toggleInSet<T>(set: Set<T>, value: T): Set<T> {
   const next = new Set(set)
   if (next.has(value)) next.delete(value)
   else next.add(value)
@@ -547,6 +656,10 @@ export function BrowseVoices({
   const [search, setSearch] = React.useState("")
   const [genders, setGenders] = React.useState<Set<string>>(() => new Set())
   const [languages, setLanguages] = React.useState<Set<string>>(() => new Set())
+  const [deliveries, setDeliveries] = React.useState<Set<VoiceDelivery>>(
+    () => new Set()
+  )
+  const [engines, setEngines] = React.useState<Set<string>>(() => new Set())
   const [view, setView] = React.useState<VoiceViewId>(DEFAULT_VOICE_VIEW)
   const { state: helperState } = useHelperStatus()
   const helperConnected = helperState === "connected"
@@ -558,6 +671,8 @@ export function BrowseVoices({
       setSearch(stored.search)
       setGenders(new Set(stored.genders))
       setLanguages(new Set(stored.languages))
+      setDeliveries(new Set(stored.deliveries))
+      setEngines(new Set(stored.engines))
     }
     const storedView = readStoredVoiceView()
     if (storedView) setView(storedView)
@@ -570,8 +685,10 @@ export function BrowseVoices({
       search,
       genders: [...genders],
       languages: [...languages],
-    } as Parameters<typeof writeStoredBrowseVoiceFilters>[0])
-  }, [filtersReady, search, genders, languages])
+      deliveries: [...deliveries],
+      engines: [...engines],
+    })
+  }, [filtersReady, search, genders, languages, deliveries, engines])
 
   function onViewChange(next: VoiceViewId) {
     setView(next)
@@ -582,6 +699,8 @@ export function BrowseVoices({
     setSearch("")
     setGenders(new Set())
     setLanguages(new Set())
+    setDeliveries(new Set())
+    setEngines(new Set())
   }
 
   const prefetchRef = React.useRef(
@@ -632,12 +751,21 @@ export function BrowseVoices({
     [voices]
   )
 
+  const engineOptions = React.useMemo(() => collectEngines(voices), [voices])
+
   const filtered = React.useMemo(
     () =>
       voices.filter((voice) =>
-        voiceMatchesFilters(voice, search, genders, languages)
+        voiceMatchesFilters(
+          voice,
+          search,
+          genders,
+          languages,
+          deliveries,
+          engines
+        )
       ),
-    [voices, search, genders, languages]
+    [voices, search, genders, languages, deliveries, engines]
   )
 
   const selected = React.useMemo(
@@ -645,7 +773,11 @@ export function BrowseVoices({
     [filtered, selectedId]
   )
   const activeFilterCount =
-    genders.size + languages.size + (search.trim() ? 1 : 0)
+    genders.size +
+    languages.size +
+    deliveries.size +
+    engines.size +
+    (search.trim() ? 1 : 0)
 
   function pickerFor(voiceId: string): CollectionPickerItem[] {
     const membership = new Set(membershipByVoiceId[voiceId] ?? [])
@@ -728,6 +860,15 @@ export function BrowseVoices({
         selectedLanguages={languages}
         onToggleLanguage={(tag) =>
           setLanguages((prev) => toggleInSet(prev, tag))
+        }
+        deliveries={deliveries}
+        onToggleDelivery={(tag) =>
+          setDeliveries((prev) => toggleInSet(prev, tag))
+        }
+        engines={engineOptions}
+        selectedEngines={engines}
+        onToggleEngine={(engine) =>
+          setEngines((prev) => toggleInSet(prev, engine))
         }
         onClear={clearFilters}
         activeCount={activeFilterCount}

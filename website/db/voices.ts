@@ -1,11 +1,22 @@
 import { and, eq } from "drizzle-orm"
 
+import { affordabilityForVoice } from "@/lib/voice-affordability"
+
+import { AZURE_MODEL, AZURE_MODEL_ID, AZURE_SPEAKERS } from "./azure-voices"
+import {
+  CHATTERBOX_MODEL,
+  CHATTERBOX_MODEL_ID,
+  CHATTERBOX_SPEAKERS,
+} from "./chatterbox-voices"
+import { GOOGLE_MODEL, GOOGLE_MODEL_ID, GOOGLE_SPEAKERS } from "./google-voices"
 import { db } from "./index"
 import {
   KOKORO_MODEL,
   KOKORO_MODEL_ID,
   KOKORO_SPEAKERS,
 } from "./kokoro-voices"
+import { PIPER_MODEL, PIPER_MODEL_ID, PIPER_SPEAKERS } from "./piper-voices"
+import { POLLY_MODEL, POLLY_MODEL_ID, POLLY_SPEAKERS } from "./polly-voices"
 import {
   QWEN_ALIGNER_MODEL,
   QWEN_MODEL,
@@ -18,11 +29,21 @@ import type {
   VoiceInstallInfo,
   VoiceSampleKind,
 } from "./voice-types"
+import { XTTS_MODEL, XTTS_MODEL_ID, XTTS_SPEAKERS } from "./xtts-voices"
 
 export type { VoiceCard, VoiceInstallInfo, VoiceSampleKind }
 
 const GENDER_GROUP = { id: "gender", name: "Gender" }
 const LANGUAGE_GROUP = { id: "language", name: "Language" }
+const DELIVERY_GROUP = { id: "delivery", name: "Delivery" }
+
+type SpeakerRow = {
+  engineVoiceId: string
+  name: string
+  language: string
+  gender: "Female" | "Male"
+  deliveryTag: "Local" | "Cloud" | "Non-commercial"
+}
 
 /** Upserts Kokoro-82M model, tags, and all official speakers. */
 export async function seedKokoroCatalog(
@@ -163,6 +184,134 @@ async function upsertCatalogModel(model: {
     })
 }
 
+async function ensureTagGroupsAndNames(
+  speakers: SpeakerRow[]
+): Promise<(groupId: string, name: string) => string> {
+  const database = db()
+  for (const group of [GENDER_GROUP, LANGUAGE_GROUP, DELIVERY_GROUP]) {
+    await database
+      .insert(tagGroups)
+      .values(group)
+      .onConflictDoUpdate({
+        target: tagGroups.id,
+        set: { name: group.name },
+      })
+  }
+
+  const genderNames = [...new Set(speakers.map((s) => s.gender))]
+  const languageNames = [...new Set(speakers.map((s) => s.language))]
+  const deliveryNames = [...new Set(speakers.map((s) => s.deliveryTag))]
+
+  await database
+    .insert(tags)
+    .values([
+      ...genderNames.map((name) => ({
+        groupId: GENDER_GROUP.id,
+        name,
+      })),
+      ...languageNames.map((name) => ({
+        groupId: LANGUAGE_GROUP.id,
+        name,
+      })),
+      ...deliveryNames.map((name) => ({
+        groupId: DELIVERY_GROUP.id,
+        name,
+      })),
+    ])
+    .onConflictDoNothing()
+
+  const allTags = await database.select().from(tags)
+  return (groupId: string, name: string) => {
+    const hit = allTags.find((t) => t.groupId === groupId && t.name === name)
+    if (!hit) throw new Error(`missing tag ${groupId}/${name}`)
+    return hit.id
+  }
+}
+
+async function upsertSpeakersForModel(
+  modelId: string,
+  speakers: SpeakerRow[]
+): Promise<void> {
+  const database = db()
+  const tagId = await ensureTagGroupsAndNames(speakers)
+
+  for (const speaker of speakers) {
+    const [voice] = await database
+      .insert(voices)
+      .values({
+        name: speaker.name,
+        modelId,
+        engineVoiceId: speaker.engineVoiceId,
+      })
+      .onConflictDoUpdate({
+        target: voices.engineVoiceId,
+        set: {
+          name: speaker.name,
+          modelId,
+          updatedAt: new Date(),
+        },
+      })
+      .returning()
+
+    if (!voice) throw new Error(`failed to upsert ${speaker.engineVoiceId}`)
+
+    await database
+      .insert(voiceTags)
+      .values([
+        {
+          voiceId: voice.id,
+          tagId: tagId(GENDER_GROUP.id, speaker.gender),
+        },
+        {
+          voiceId: voice.id,
+          tagId: tagId(LANGUAGE_GROUP.id, speaker.language),
+        },
+        {
+          voiceId: voice.id,
+          tagId: tagId(DELIVERY_GROUP.id, speaker.deliveryTag),
+        },
+      ])
+      .onConflictDoNothing()
+  }
+}
+
+async function seedModelSpeakers(
+  model: {
+    id: string
+    name: string
+    engine: string
+    sizeBytes: number
+    hardwareRequirements: string
+    downloadSource: string
+  },
+  speakers: SpeakerRow[],
+  options: { force?: boolean } = {},
+  extraModels: Array<{
+    id: string
+    name: string
+    engine: string
+    sizeBytes: number
+    hardwareRequirements: string
+    downloadSource: string
+  }> = []
+): Promise<void> {
+  const database = db()
+  if (!options.force) {
+    const existing = await database
+      .select({ id: voices.id })
+      .from(voices)
+      .where(eq(voices.modelId, model.id))
+      .limit(1)
+    if (existing.length > 0) return
+  }
+
+  await upsertCatalogModel(model)
+  for (const extra of extraModels) {
+    await upsertCatalogModel(extra)
+  }
+  await upsertSpeakersForModel(model.id, speakers)
+}
+
 /** Upserts Qwen3 TTS + ForcedAligner models, tags, and all speaker×language voices. */
 export async function seedQwenCatalog(
   options: { force?: boolean } = {}
@@ -251,6 +400,83 @@ export async function seedQwenCatalog(
   }
 }
 
+export async function seedPiperCatalog(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  await seedModelSpeakers(
+    PIPER_MODEL,
+    PIPER_SPEAKERS.map((s) => ({ ...s, deliveryTag: "Local" as const })),
+    options
+  )
+}
+
+export async function seedChatterboxCatalog(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  await seedModelSpeakers(
+    CHATTERBOX_MODEL,
+    CHATTERBOX_SPEAKERS.map((s) => ({ ...s, deliveryTag: "Local" as const })),
+    options
+  )
+}
+
+export async function seedXttsCatalog(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  await seedModelSpeakers(
+    XTTS_MODEL,
+    XTTS_SPEAKERS.map((s) => ({
+      ...s,
+      deliveryTag: "Non-commercial" as const,
+    })),
+    options
+  )
+}
+
+export async function seedAzureCatalog(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  await seedModelSpeakers(
+    AZURE_MODEL,
+    AZURE_SPEAKERS.map((s) => ({ ...s, deliveryTag: "Cloud" as const })),
+    options
+  )
+}
+
+export async function seedGoogleCatalog(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  await seedModelSpeakers(
+    GOOGLE_MODEL,
+    GOOGLE_SPEAKERS.map((s) => ({ ...s, deliveryTag: "Cloud" as const })),
+    options
+  )
+}
+
+export async function seedPollyCatalog(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  await seedModelSpeakers(
+    POLLY_MODEL,
+    POLLY_SPEAKERS.map((s) => ({ ...s, deliveryTag: "Cloud" as const })),
+    options
+  )
+}
+
+/** Seed every curated catalog (idempotent). */
+export async function seedAllVoiceCatalogs(
+  options: { force?: boolean } = {}
+): Promise<void> {
+  await seedKokoroCatalog(options)
+  await seedQwenCatalog(options)
+  await seedPiperCatalog(options)
+  await seedChatterboxCatalog(options)
+  await seedXttsCatalog(options)
+  await seedAzureCatalog(options)
+  await seedGoogleCatalog(options)
+  await seedPollyCatalog(options)
+}
+
 export async function listVoiceCards(): Promise<VoiceCard[]> {
   const rows = await db()
     .select({
@@ -258,6 +484,7 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
       name: voices.name,
       modelId: voices.modelId,
       modelName: models.name,
+      engine: models.engine,
       engineVoiceId: voices.engineVoiceId,
       originalSampleKey: voices.originalSampleKey,
       processedSampleKey: voices.processedSampleKey,
@@ -273,15 +500,23 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
   for (const row of rows) {
     const current = byId.get(row.id)
     if (!current) {
+      const afford = affordabilityForVoice({
+        modelId: row.modelId,
+        engine: row.engine,
+      })
       byId.set(row.id, {
         id: row.id,
         name: row.name,
         tags: row.tagName ? [row.tagName] : [],
         modelId: row.modelId,
         modelName: row.modelName,
+        engine: row.engine,
         engineVoiceId: row.engineVoiceId,
         hasOriginalSample: Boolean(row.originalSampleKey),
         hasProcessedSample: Boolean(row.processedSampleKey),
+        delivery: afford.delivery,
+        freeTierNote: afford.freeTierNote,
+        tryUrl: afford.tryUrl,
       })
       continue
     }

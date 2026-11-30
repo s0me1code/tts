@@ -38,16 +38,31 @@ python scripts/seed-kokoro-samples.py
 python scripts/seed-kokoro-samples.py --force
 ```
 
-### Qwen3 German processed samples
+### Qwen3 processed samples
 
-Install `qwen3-tts-0.6b` via the helper first. Seeding is **GPU-only** (aborts on CPU) and synthesizes **German** voices only this pass:
+Install `qwen3-tts-0.6b` via the helper first. Seeding is **GPU-only** (aborts on CPU). Default language is German; expand with `--lang`:
 
 ```bash
 python scripts/seed-qwen-samples.py
-python scripts/seed-qwen-samples.py --force
+python scripts/seed-qwen-samples.py --lang en --lang fr
+python scripts/seed-qwen-samples.py --lang all --force
 ```
 
 Optional word timelines use a separate install: `qwen3-forcedaligner-0.6b` (Kitchen toggle per job).
+
+### More engines (see `docs/voices-affordable-roadmap.md`)
+
+```bash
+# Local
+python scripts/seed-piper-samples.py
+python scripts/seed-chatterbox-samples.py --lang de
+python scripts/seed-xtts-samples.py --lang de
+
+# Cloud (configure BYO keys on Local → Models first)
+python scripts/seed-cloud-samples.py --provider azure
+python scripts/seed-cloud-samples.py --provider google
+python scripts/seed-cloud-samples.py --provider polly
+```
 
 Website sample streaming also needs those `R2_*` keys in `website/.env.local` (or the root `.env`).
 

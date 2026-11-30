@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm"
 
+import { affordabilityForVoice } from "@/lib/voice-affordability"
+
 import { db } from "./index"
 import {
   accounts,
@@ -127,6 +129,7 @@ export async function getCollectionForViewer(
       name: voices.name,
       modelId: voices.modelId,
       modelName: models.name,
+      engine: models.engine,
       engineVoiceId: voices.engineVoiceId,
       originalSampleKey: voices.originalSampleKey,
       processedSampleKey: voices.processedSampleKey,
@@ -150,29 +153,30 @@ export async function getCollectionForViewer(
       }
       continue
     }
+    const afford = affordabilityForVoice({
+      modelId: voice.modelId,
+      engine: voice.engine,
+    })
     byId.set(voice.id, {
       id: voice.id,
       name: voice.name,
       modelId: voice.modelId,
       modelName: voice.modelName,
+      engine: voice.engine,
       engineVoiceId: voice.engineVoiceId,
       hasOriginalSample: Boolean(voice.originalSampleKey),
       hasProcessedSample: Boolean(voice.processedSampleKey),
       tags: voice.tagName ? [voice.tagName] : [],
+      delivery: afford.delivery,
+      freeTierNote: afford.freeTierNote,
+      tryUrl: afford.tryUrl,
       position: voice.position,
     })
   }
 
-  const voiceList = [...byId.values()].map((entry) => ({
-    id: entry.id,
-    name: entry.name,
-    modelId: entry.modelId,
-    modelName: entry.modelName,
-    engineVoiceId: entry.engineVoiceId,
-    hasOriginalSample: entry.hasOriginalSample,
-    hasProcessedSample: entry.hasProcessedSample,
-    tags: entry.tags,
-  }))
+  const voiceList: VoiceCard[] = [...byId.values()].map(
+    ({ position: _position, ...card }) => card
+  )
 
   return {
     ...row.collection,

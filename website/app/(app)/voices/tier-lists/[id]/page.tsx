@@ -6,8 +6,7 @@ import { getTierListForViewer } from "@/db/tier-lists"
 import { getTierListVoteStates } from "@/db/votes"
 import {
   listVoiceCards,
-  seedKokoroCatalog,
-  seedQwenCatalog,
+  seedAllVoiceCatalogs,
 } from "@/db/voices"
 import { getOptionalAccount } from "@/lib/auth"
 
@@ -21,8 +20,7 @@ export default async function Page({
   const detail = await getTierListForViewer(id, account?.id ?? null)
   if (!detail) notFound()
 
-  await seedKokoroCatalog()
-  await seedQwenCatalog()
+  await seedAllVoiceCatalogs()
   const catalogVoices = detail.isOwner ? await listVoiceCards() : []
   const canVote = canSeeCommunityData(account?.communitySharing)
   const votes =
