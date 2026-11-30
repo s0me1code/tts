@@ -3,17 +3,24 @@
 import * as React from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon, PlayIcon } from "@hugeicons/core-free-icons"
-import { motion } from "motion/react"
-
 import {
   AddToCollectionButton,
   type CollectionPickerItem,
 } from "@/components/collections/add-to-collection-button"
 import { BulkAddToCollectionBar } from "@/components/collections/bulk-add-to-collection-bar"
+import {
+  BrowseVoiceCard,
+  DEFAULT_VOICE_VIEW,
+  VoiceTableHeader,
+  VoiceViewSwitch,
+  readStoredVoiceView,
+  voiceGridClass,
+  writeStoredVoiceView,
+  type VoiceViewId,
+} from "@/components/browse/browse-voice-card"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { VoteButton } from "@/components/votes/vote-button"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
@@ -21,7 +28,6 @@ import {
   samplePlayerKey,
   useVoiceSamplePlayer,
 } from "@/hooks/use-voice-sample-player"
-import { easeInOutTransition } from "@/lib/animation"
 import {
   readStoredBrowseVoiceFilters,
   writeStoredBrowseVoiceFilters,
@@ -73,13 +79,6 @@ function voiceMatchesFilters(
   return true
 }
 
-function previewTone(voice: VoiceCard): string {
-  const female = voice.tags.includes("Female")
-  if (female) {
-    return "from-[oklch(0.72_0.12_55)] via-[oklch(0.55_0.14_45)] to-[oklch(0.32_0.06_40)]"
-  }
-  return "from-[oklch(0.62_0.08_70)] via-[oklch(0.42_0.07_50)] to-[oklch(0.24_0.04_45)]"
-}
 
 function FilterTag({
   label,
@@ -114,6 +113,8 @@ function FilterTag({
 function FilterPanel({
   search,
   onSearch,
+  view,
+  onViewChange,
   genders,
   onToggleGender,
   languages,
@@ -125,6 +126,8 @@ function FilterPanel({
 }: {
   search: string
   onSearch: (value: string) => void
+  view: VoiceViewId
+  onViewChange: (next: VoiceViewId) => void
   genders: Set<string>
   onToggleGender: (tag: string) => void
   languages: string[]
@@ -165,6 +168,8 @@ function FilterPanel({
         ) : null}
       </div>
       <div className="flex flex-col gap-6 p-4">
+        <VoiceViewSwitch view={view} onChange={onViewChange} />
+
         <div className="flex flex-col gap-2">
           <Label
             htmlFor="voice-search"
@@ -217,147 +222,6 @@ function FilterPanel({
         </fieldset>
       </div>
     </aside>
-  )
-}
-
-function VoiceCardView({
-  voice,
-  selected,
-  onSelect,
-  checked,
-  onCheckedChange,
-  index,
-  signedIn,
-  collections,
-  vote,
-  canVote,
-  onVisibleSample,
-}: {
-  voice: VoiceCard
-  selected: boolean
-  onSelect: () => void
-  checked: boolean
-  onCheckedChange: (next: boolean) => void
-  index: number
-  signedIn: boolean
-  collections: CollectionPickerItem[]
-  vote: VoteState | null
-  canVote: boolean
-  onVisibleSample?: (voice: VoiceCard, visible: boolean) => void
-}) {
-  const rootRef = React.useRef<HTMLDivElement>(null)
-  const gender = voice.tags.find((t) =>
-    GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
-  )
-  const language = voice.tags.find(
-    (t) => !GENDER_TAGS.includes(t as (typeof GENDER_TAGS)[number])
-  )
-
-  React.useEffect(() => {
-    const node = rootRef.current
-    if (!node || !onVisibleSample || !voice.hasProcessedSample) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          onVisibleSample(voice, entry.isIntersecting)
-        }
-      },
-      { root: null, rootMargin: "80px", threshold: 0.15 }
-    )
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [onVisibleSample, voice])
-
-  return (
-    <motion.div
-      ref={rootRef}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ ...easeInOutTransition, delay: Math.min(index, 12) * 0.03 }}
-      className="relative"
-    >
-      <button
-        type="button"
-        onClick={onSelect}
-        data-testid={`voice-card-${voice.engineVoiceId}`}
-        aria-pressed={selected}
-        className={cn(
-          "relative flex min-h-36 w-full flex-col justify-between overflow-hidden rounded-xl bg-gradient-to-br p-4 text-left",
-          "transition-[transform,box-shadow,filter] duration-200",
-          "hover:brightness-110",
-          "focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none",
-          selected
-            ? "z-[1] scale-[1.02] shadow-lg ring-2 ring-white ring-offset-2 ring-offset-background"
-            : checked
-              ? "ring-2 ring-white/80 ring-offset-2 ring-offset-background"
-              : "ring-0",
-          previewTone(voice)
-        )}
-      >
-        <div className="pointer-events-none absolute inset-0 [background-image:radial-gradient(circle_at_20%_20%,white_0.5px,transparent_0.6px)] [background-size:10px_10px] opacity-30" />
-        {selected ? (
-          <span className="absolute top-3 left-3 z-[1] rounded-md bg-white px-2 py-0.5 text-sm font-medium text-foreground">
-            Detail
-          </span>
-        ) : null}
-        <div
-          className={cn(
-            "relative flex flex-col gap-1 pr-16",
-            selected && "pt-7"
-          )}
-        >
-          <span className="font-heading text-xl leading-tight font-medium text-white">
-            {voice.name}
-          </span>
-          <span className="text-sm text-white/80">{voice.modelName}</span>
-        </div>
-        <div className="relative flex flex-wrap gap-2">
-          {gender ? (
-            <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
-              {gender}
-            </span>
-          ) : null}
-          {language ? (
-            <span className="rounded-md bg-white/20 px-2.5 py-1 text-sm text-white">
-              {language}
-            </span>
-          ) : null}
-        </div>
-      </button>
-      <div className="absolute top-2 right-2 z-[2] flex gap-1">
-        <AddToCollectionButton
-          voiceId={voice.id}
-          testId={`add-to-collection-${voice.engineVoiceId}`}
-          signedIn={signedIn}
-          collections={collections}
-          stopCardSelect
-          className="bg-white/90 text-foreground hover:bg-white"
-        />
-        <VoteButton
-          target="voice"
-          targetId={voice.id}
-          initial={vote}
-          canVote={canVote}
-          stopPropagation
-          className="bg-white/90 text-foreground hover:bg-white"
-        />
-      </div>
-      {signedIn ? (
-        <div
-          className="absolute bottom-2 left-2 z-[2]"
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <Checkbox
-            checked={checked}
-            onCheckedChange={(value) => onCheckedChange(value === true)}
-            aria-label={`Select ${voice.name} for collection`}
-            data-testid={`voice-check-${voice.engineVoiceId}`}
-            className="size-5 border-white/80 bg-white/90 data-checked:border-white data-checked:bg-white data-checked:text-foreground"
-          />
-        </div>
-      ) : null}
-    </motion.div>
   )
 }
 
@@ -683,6 +547,7 @@ export function BrowseVoices({
   const [search, setSearch] = React.useState("")
   const [genders, setGenders] = React.useState<Set<string>>(() => new Set())
   const [languages, setLanguages] = React.useState<Set<string>>(() => new Set())
+  const [view, setView] = React.useState<VoiceViewId>(DEFAULT_VOICE_VIEW)
   const { state: helperState } = useHelperStatus()
   const helperConnected = helperState === "connected"
   const samplePlayer = useVoiceSamplePlayer(helperConnected)
@@ -694,6 +559,8 @@ export function BrowseVoices({
       setGenders(new Set(stored.genders))
       setLanguages(new Set(stored.languages))
     }
+    const storedView = readStoredVoiceView()
+    if (storedView) setView(storedView)
     setFiltersReady(true)
   }, [])
 
@@ -703,8 +570,13 @@ export function BrowseVoices({
       search,
       genders: [...genders],
       languages: [...languages],
-    })
+    } as Parameters<typeof writeStoredBrowseVoiceFilters>[0])
   }, [filtersReady, search, genders, languages])
+
+  function onViewChange(next: VoiceViewId) {
+    setView(next)
+    writeStoredVoiceView(next)
+  }
 
   function clearFilters() {
     setSearch("")
@@ -848,6 +720,8 @@ export function BrowseVoices({
       <FilterPanel
         search={search}
         onSearch={setSearch}
+        view={view}
+        onViewChange={onViewChange}
         genders={genders}
         onToggleGender={(tag) => setGenders((prev) => toggleInSet(prev, tag))}
         languages={languageOptions}
@@ -866,13 +740,32 @@ export function BrowseVoices({
               No voices match these filters.
             </p>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            <div
+              className={cn("grid", voiceGridClass(view))}
+              data-testid="voice-grid"
+            >
+              {view === "table" ? (
+                <VoiceTableHeader
+                  hasCheck={signedIn}
+                  hasActionsColumn={
+                    canVote || !signedIn || collections.length > 0
+                  }
+                />
+              ) : null}
               {filtered.map((voice, index) => (
-                <VoiceCardView
+                <BrowseVoiceCard
                   key={voice.id}
                   voice={voice}
+                  view={view}
                   index={index}
                   selected={selectedId === voice.id}
+                  playing={
+                    samplePlayer.playing &&
+                    (samplePlayer.activeKey ===
+                      samplePlayerKey(voice.id, "processed") ||
+                      samplePlayer.activeKey ===
+                        samplePlayerKey(voice.id, "original"))
+                  }
                   onSelect={() => {
                     if (selectedId === voice.id) {
                       samplePlayer.stop()
