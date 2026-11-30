@@ -200,7 +200,8 @@ def install_model(
 
 # chatterbox-tts pins torch==2.6 — install the wheel without deps, then these.
 _CHATTERBOX_RUNTIME_DEPS = (
-    "perth",
+    "resemble-perth>=1.0.0",  # import name: perth (not the unrelated `perth` PyPI pkg)
+    "setuptools<81",  # resemble-perth needs pkg_resources (removed in setuptools 81+)
     "diffusers==0.29.0",
     "conformer==0.3.2",
     "s3tokenizer",

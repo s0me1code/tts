@@ -49,6 +49,16 @@ def refs_dir() -> Path:
     return path
 
 
+def _ensure_perth_watermarker() -> None:
+    """resemble-perth may leave PerthImplicitWatermarker as None without pkg_resources."""
+    import perth
+
+    if getattr(perth, "PerthImplicitWatermarker", None) is not None:
+        return
+    # Fallback so from_local() can construct the model for local synth/seed.
+    perth.PerthImplicitWatermarker = perth.DummyWatermarker
+
+
 def _ref_path(engine_voice_id: str) -> Path:
     return refs_dir() / f"{engine_voice_id}.wav"
 
@@ -79,6 +89,7 @@ def synthesize(
     if not is_installed(CHATTERBOX_MODEL_ID):
         raise ModelNotInstalledError(CHATTERBOX_MODEL_ID)
     ensure_chatterbox_runtime()
+    _ensure_perth_watermarker()
 
     curated = engine_voice_id in CHATTERBOX_CURATED
     prompt: Path | None
