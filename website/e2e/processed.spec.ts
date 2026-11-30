@@ -21,6 +21,7 @@ test.describe("Processed All and Playlists", () => {
 
   test("All page shows group-by control", async ({ page }) => {
     await page.goto("/processed")
+    await page.getByTestId("processed-filter-button").click()
     await expect(page.getByTestId("processed-group-by")).toBeVisible({
       timeout: 15_000,
     })

@@ -10,6 +10,10 @@ import {
 } from "@/components/collections/add-to-collection-button"
 import { BulkAddToCollectionBar } from "@/components/collections/bulk-add-to-collection-bar"
 import {
+  BrowseFilterAside,
+} from "@/components/browse/browse-filter-aside"
+import { BrowsePageHeader } from "@/components/browse/browse-page-header"
+import {
   BrowseVoiceCard,
   DEFAULT_VOICE_VIEW,
   VoiceTableHeader,
@@ -19,10 +23,19 @@ import {
   writeStoredVoiceView,
   type VoiceViewId,
 } from "@/components/browse/browse-voice-card"
+import { FilterTag } from "@/components/browse/filter-tag"
+import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { useShellActivity } from "@/components/shell-activity/shell-activity"
 import { VoteButton } from "@/components/votes/vote-button"
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
+import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
@@ -30,6 +43,11 @@ import {
   samplePlayerKey,
   useVoiceSamplePlayer,
 } from "@/hooks/use-voice-sample-player"
+import { engineLabel } from "@/lib/browse-filter-facets"
+import {
+  groupVoices,
+  type VoiceGroupBy,
+} from "@/lib/browse-group-by"
 import {
   readStoredBrowseVoiceFilters,
   writeStoredBrowseVoiceFilters,
@@ -54,44 +72,9 @@ import {
   siteSampleUrl,
 } from "@/lib/voice-sample"
 import { cn } from "@/lib/utils"
+import { useBrowseFilterFacets } from "@/stores/browse-filter-facets"
 import type { VoteState } from "@/db/votes"
 import type { VoiceCard, VoiceInstallInfo, VoiceSampleKind } from "@/db/voice-types"
-
-const GENDER_TAGS = ["Female", "Male"] as const
-const DELIVERY_TAG_NAMES = new Set(["Local", "Cloud", "Non-commercial"])
-
-function collectLanguages(voices: VoiceCard[]): string[] {
-  const set = new Set<string>()
-  for (const voice of voices) {
-    for (const tag of voice.tags) {
-      if (
-        !GENDER_TAGS.includes(tag as (typeof GENDER_TAGS)[number]) &&
-        !DELIVERY_TAG_NAMES.has(tag)
-      ) {
-        set.add(tag)
-      }
-    }
-  }
-  return [...set].sort((a, b) => a.localeCompare(b))
-}
-
-function collectEngines(voices: VoiceCard[]): string[] {
-  const set = new Set<string>()
-  for (const voice of voices) {
-    if (voice.engine) set.add(voice.engine)
-  }
-  return [...set].sort((a, b) => a.localeCompare(b))
-}
-
-/** kokoro → Kokoro, qwen3-aligner → Qwen3 Aligner */
-function engineLabel(engine: string): string {
-  return engine
-    .split("-")
-    .map((part) =>
-      part.length === 0 ? part : part[0]!.toUpperCase() + part.slice(1)
-    )
-    .join(" ")
-}
 
 function voiceMatchesFilters(
   voice: VoiceCard,
@@ -110,195 +93,6 @@ function voiceMatchesFilters(
   if (deliveries.size > 0 && !deliveries.has(voice.delivery)) return false
   if (engines.size > 0 && !engines.has(voice.engine)) return false
   return true
-}
-
-function FilterTag({
-  label,
-  selected,
-  onToggle,
-  testId,
-}: {
-  label: string
-  selected: boolean
-  onToggle: () => void
-  testId: string
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      data-testid={testId}
-      aria-pressed={selected}
-      className={cn(
-        "rounded-md px-3 py-1.5 text-sm transition-colors",
-        "ring-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        selected
-          ? "bg-primary text-primary-foreground ring-primary"
-          : "bg-muted/60 text-foreground/80 ring-transparent hover:bg-muted hover:text-foreground"
-      )}
-    >
-      {label}
-    </button>
-  )
-}
-
-function FilterPanel({
-  search,
-  onSearch,
-  view,
-  onViewChange,
-  genders,
-  onToggleGender,
-  languages,
-  selectedLanguages,
-  onToggleLanguage,
-  deliveries,
-  onToggleDelivery,
-  engines,
-  selectedEngines,
-  onToggleEngine,
-  onClear,
-  activeCount,
-  voiceCountLabel,
-}: {
-  search: string
-  onSearch: (value: string) => void
-  view: VoiceViewId
-  onViewChange: (next: VoiceViewId) => void
-  genders: Set<string>
-  onToggleGender: (tag: string) => void
-  languages: string[]
-  selectedLanguages: Set<string>
-  onToggleLanguage: (tag: string) => void
-  deliveries: Set<VoiceDelivery>
-  onToggleDelivery: (tag: VoiceDelivery) => void
-  engines: string[]
-  selectedEngines: Set<string>
-  onToggleEngine: (engine: string) => void
-  onClear: () => void
-  activeCount: number
-  voiceCountLabel: string
-}) {
-  return (
-    <aside
-      className="flex max-h-full w-72 shrink-0 flex-col self-start overflow-y-auto rounded-xl border border-border bg-card text-card-foreground shadow-sm"
-      data-testid="voice-filters"
-    >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 flex-1 flex-row items-baseline gap-2">
-          <h2 className="font-heading text-base font-medium text-foreground">
-            Filters
-          </h2>
-          <p
-            className="text-base text-muted-foreground"
-            data-testid="voice-count"
-          >
-            {voiceCountLabel}
-          </p>
-        </div>
-        {activeCount > 0 ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 shrink-0 px-2.5 text-sm"
-            onClick={onClear}
-            data-testid="clear-filters"
-          >
-            Clear ({activeCount})
-          </Button>
-        ) : null}
-      </div>
-      <div className="flex flex-col gap-6 p-4">
-        <VoiceViewSwitch view={view} onChange={onViewChange} />
-
-        <div className="flex flex-col gap-2">
-          <Label
-            htmlFor="voice-search"
-            className="text-sm text-muted-foreground"
-          >
-            Search
-          </Label>
-          <Input
-            id="voice-search"
-            data-testid="voice-search"
-            placeholder="Voice name…"
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            className="rounded-lg text-base"
-          />
-        </div>
-
-        <fieldset className="flex flex-col gap-2.5">
-          <legend className="text-sm font-medium text-muted-foreground">
-            Gender
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {GENDER_TAGS.map((tag) => (
-              <FilterTag
-                key={tag}
-                label={tag}
-                selected={genders.has(tag)}
-                onToggle={() => onToggleGender(tag)}
-                testId={`filter-gender-${tag.toLowerCase()}`}
-              />
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="flex flex-col gap-2.5">
-          <legend className="text-sm font-medium text-muted-foreground">
-            Language
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {languages.map((tag) => (
-              <FilterTag
-                key={tag}
-                label={tag}
-                selected={selectedLanguages.has(tag)}
-                onToggle={() => onToggleLanguage(tag)}
-                testId={`filter-language-${tag.toLowerCase().replace(/\s+/g, "-")}`}
-              />
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="flex flex-col gap-2.5">
-          <legend className="text-sm font-medium text-muted-foreground">
-            Engine
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {engines.map((engine) => (
-              <FilterTag
-                key={engine}
-                label={engineLabel(engine)}
-                selected={selectedEngines.has(engine)}
-                onToggle={() => onToggleEngine(engine)}
-                testId={`filter-engine-${engine}`}
-              />
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="flex flex-col gap-2.5">
-          <legend className="text-sm font-medium text-muted-foreground">
-            Delivery
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {DELIVERY_FILTER_OPTIONS.map((tag) => (
-              <FilterTag
-                key={tag}
-                label={DELIVERY_LABELS[tag]}
-                selected={deliveries.has(tag)}
-                onToggle={() => onToggleDelivery(tag)}
-                testId={`filter-delivery-${tag}`}
-              />
-            ))}
-          </div>
-        </fieldset>
-      </div>
-    </aside>
-  )
 }
 
 function SampleRow({
@@ -426,7 +220,11 @@ function VoiceInspector({
     const downloadId = `model:${voice.modelId}`
     setInstalling(true)
     setInstallError(null)
-    shellActivity.startDownload(downloadId, "Model install", voice.modelId)
+    shellActivity.startDownload(
+      downloadId,
+      "Model install",
+      voice.modelId
+    )
     const result = await installHelperModel(voice.modelId)
     setInstalling(false)
     if (!result.ok) {
@@ -658,7 +456,10 @@ export function BrowseVoices({
   canVote: boolean
 }) {
   const setAside = useSetInsetAside()
+  const setFilterAside = useSetFilterAside()
+  const facets = useBrowseFilterFacets()
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [filtersOpen, setFiltersOpen] = React.useState(false)
   const [checkedIds, setCheckedIds] = React.useState<Set<string>>(
     () => new Set()
   )
@@ -670,6 +471,7 @@ export function BrowseVoices({
     () => new Set()
   )
   const [engines, setEngines] = React.useState<Set<string>>(() => new Set())
+  const [groupBy, setGroupBy] = React.useState<VoiceGroupBy>("none")
   const [view, setView] = React.useState<VoiceViewId>(DEFAULT_VOICE_VIEW)
   const { state: helperState } = useHelperStatus()
   const helperConnected = helperState === "connected"
@@ -756,13 +558,6 @@ export function BrowseVoices({
     prefetchRef.current.enqueue(key)
   }, [selectedId, voices, helperConnected])
 
-  const languageOptions = React.useMemo(
-    () => collectLanguages(voices),
-    [voices]
-  )
-
-  const engineOptions = React.useMemo(() => collectEngines(voices), [voices])
-
   const filtered = React.useMemo(
     () =>
       voices.filter((voice) =>
@@ -777,6 +572,23 @@ export function BrowseVoices({
       ),
     [voices, search, genders, languages, deliveries, engines]
   )
+
+  const groups = React.useMemo(
+    () => groupVoices(filtered, groupBy),
+    [filtered, groupBy]
+  )
+  const groupKeysSignature = `${groupBy}:${groups.map((g) => g.key).join("|")}`
+  const groupKeys = React.useMemo(
+    () => groups.map((g) => g.key),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by signature
+    [groupKeysSignature]
+  )
+  const [openGroups, setOpenGroups] = React.useState<string[] | undefined>(
+    undefined
+  )
+  React.useEffect(() => {
+    setOpenGroups(groupKeys)
+  }, [groupKeys])
 
   const selected = React.useMemo(
     () => filtered.find((v) => v.id === selectedId) ?? null,
@@ -820,6 +632,146 @@ export function BrowseVoices({
   const checkedVoiceIds = React.useMemo(() => [...checkedIds], [checkedIds])
 
   React.useEffect(() => {
+    if (!filtersOpen) {
+      setFilterAside(null)
+      return
+    }
+    setFilterAside(
+      <BrowseFilterAside
+        testId="voice-filters"
+        activeCount={activeFilterCount}
+        onClear={clearFilters}
+        onClose={() => setFiltersOpen(false)}
+        filterBy={
+          <>
+            <div className="flex flex-col gap-2">
+              <Label
+                htmlFor="voice-search"
+                className="text-sm text-muted-foreground"
+              >
+                Search
+              </Label>
+              <Input
+                id="voice-search"
+                data-testid="voice-search"
+                placeholder="Voice name…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="rounded-lg text-base"
+              />
+            </div>
+            <fieldset className="flex flex-col gap-2.5">
+              <legend className="text-sm font-medium text-muted-foreground">
+                Gender
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {facets.genders.map((tag) => (
+                  <FilterTag
+                    key={tag}
+                    label={tag}
+                    selected={genders.has(tag)}
+                    onToggle={() =>
+                      setGenders((prev) => toggleInSet(prev, tag))
+                    }
+                    testId={`filter-gender-${tag.toLowerCase()}`}
+                  />
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="flex flex-col gap-2.5">
+              <legend className="text-sm font-medium text-muted-foreground">
+                Language
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {facets.languages.map((tag) => (
+                  <FilterTag
+                    key={tag}
+                    label={tag}
+                    selected={languages.has(tag)}
+                    onToggle={() =>
+                      setLanguages((prev) => toggleInSet(prev, tag))
+                    }
+                    testId={`filter-language-${tag.toLowerCase().replace(/\s+/g, "-")}`}
+                  />
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="flex flex-col gap-2.5">
+              <legend className="text-sm font-medium text-muted-foreground">
+                Engine
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {facets.engines.map((engine) => (
+                  <FilterTag
+                    key={engine}
+                    label={engineLabel(engine)}
+                    selected={engines.has(engine)}
+                    onToggle={() =>
+                      setEngines((prev) => toggleInSet(prev, engine))
+                    }
+                    testId={`filter-engine-${engine}`}
+                  />
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="flex flex-col gap-2.5">
+              <legend className="text-sm font-medium text-muted-foreground">
+                Delivery
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {DELIVERY_FILTER_OPTIONS.map((tag) => (
+                  <FilterTag
+                    key={tag}
+                    label={DELIVERY_LABELS[tag]}
+                    selected={deliveries.has(tag)}
+                    onToggle={() =>
+                      setDeliveries((prev) => toggleInSet(prev, tag))
+                    }
+                    testId={`filter-delivery-${tag}`}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          </>
+        }
+        groupBy={
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="voice-group-by">Group by</Label>
+            <FilterSelect
+              id="voice-group-by"
+              data-testid="voice-group-by"
+              value={groupBy}
+              onValueChange={(next) => setGroupBy(next as VoiceGroupBy)}
+              options={[
+                { value: "none", label: "None" },
+                { value: "gender", label: "Gender" },
+                { value: "language", label: "Language" },
+                { value: "engine", label: "Engine" },
+                { value: "delivery", label: "Delivery" },
+              ]}
+            />
+          </div>
+        }
+        viewAs={<VoiceViewSwitch view={view} onChange={onViewChange} />}
+      />
+    )
+  }, [
+    filtersOpen,
+    setFilterAside,
+    activeFilterCount,
+    search,
+    genders,
+    languages,
+    engines,
+    deliveries,
+    facets.genders,
+    facets.languages,
+    facets.engines,
+    groupBy,
+    view,
+  ])
+
+  React.useEffect(() => {
     if (!selected) {
       setAside(null)
       return
@@ -851,38 +803,65 @@ export function BrowseVoices({
   ])
 
   React.useEffect(() => () => setAside(null), [setAside])
+  React.useEffect(() => () => setFilterAside(null), [setFilterAside])
 
   const voiceCountLabel =
     filtered.length === voices.length
       ? `${filtered.length} voices`
       : `${filtered.length} of ${voices.length} voices`
 
-  return (
-    <div className="flex min-h-0 flex-1 gap-5 overflow-hidden">
-      <FilterPanel
-        search={search}
-        onSearch={setSearch}
+  function renderVoiceCard(voice: VoiceCard, index: number) {
+    return (
+      <BrowseVoiceCard
+        key={voice.id}
+        voice={voice}
         view={view}
-        onViewChange={onViewChange}
-        genders={genders}
-        onToggleGender={(tag) => setGenders((prev) => toggleInSet(prev, tag))}
-        languages={languageOptions}
-        selectedLanguages={languages}
-        onToggleLanguage={(tag) =>
-          setLanguages((prev) => toggleInSet(prev, tag))
+        index={index}
+        selected={selectedId === voice.id}
+        playing={
+          samplePlayer.playing &&
+          (samplePlayer.activeKey ===
+            samplePlayerKey(voice.id, "processed") ||
+            samplePlayer.activeKey === samplePlayerKey(voice.id, "original"))
         }
-        deliveries={deliveries}
-        onToggleDelivery={(tag) =>
-          setDeliveries((prev) => toggleInSet(prev, tag))
-        }
-        engines={engineOptions}
-        selectedEngines={engines}
-        onToggleEngine={(engine) =>
-          setEngines((prev) => toggleInSet(prev, engine))
-        }
-        onClear={clearFilters}
-        activeCount={activeFilterCount}
-        voiceCountLabel={voiceCountLabel}
+        onSelect={() => {
+          if (selectedId === voice.id) {
+            samplePlayer.stop()
+            setSelectedId(null)
+            return
+          }
+          setSelectedId(voice.id)
+          if (voice.hasProcessedSample) {
+            void samplePlayer.play(voice.id, "processed", voice.name)
+          }
+        }}
+        checked={checkedIds.has(voice.id)}
+        onCheckedChange={(next) => {
+          setCheckedIds((prev) => {
+            const copy = new Set(prev)
+            if (next) copy.add(voice.id)
+            else copy.delete(voice.id)
+            return copy
+          })
+        }}
+        signedIn={signedIn}
+        collections={pickerFor(voice.id)}
+        vote={votesByVoiceId[voice.id] ?? null}
+        canVote={canVote}
+        onVisibleSample={onVisibleSample}
+      />
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <BrowsePageHeader
+        title="Voices"
+        countLabel={voiceCountLabel}
+        filterOpen={filtersOpen}
+        onFilterClick={() => setFiltersOpen((open) => !open)}
+        activeFilterCount={activeFilterCount}
+        filterTestId="voice-filter-button"
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pr-3">
@@ -890,7 +869,7 @@ export function BrowseVoices({
             <p className="py-12 text-center text-base text-muted-foreground">
               No voices match these filters.
             </p>
-          ) : (
+          ) : groupBy === "none" ? (
             <div
               className={cn("grid", voiceGridClass(view))}
               data-testid="voice-grid"
@@ -903,48 +882,43 @@ export function BrowseVoices({
                   }
                 />
               ) : null}
-              {filtered.map((voice, index) => (
-                <BrowseVoiceCard
-                  key={voice.id}
-                  voice={voice}
-                  view={view}
-                  index={index}
-                  selected={selectedId === voice.id}
-                  playing={
-                    samplePlayer.playing &&
-                    (samplePlayer.activeKey ===
-                      samplePlayerKey(voice.id, "processed") ||
-                      samplePlayer.activeKey ===
-                        samplePlayerKey(voice.id, "original"))
-                  }
-                  onSelect={() => {
-                    if (selectedId === voice.id) {
-                      samplePlayer.stop()
-                      setSelectedId(null)
-                      return
-                    }
-                    setSelectedId(voice.id)
-                    if (voice.hasProcessedSample) {
-                      void samplePlayer.play(voice.id, "processed", voice.name)
-                    }
-                  }}
-                  checked={checkedIds.has(voice.id)}
-                  onCheckedChange={(next) => {
-                    setCheckedIds((prev) => {
-                      const copy = new Set(prev)
-                      if (next) copy.add(voice.id)
-                      else copy.delete(voice.id)
-                      return copy
-                    })
-                  }}
-                  signedIn={signedIn}
-                  collections={pickerFor(voice.id)}
-                  vote={votesByVoiceId[voice.id] ?? null}
-                  canVote={canVote}
-                  onVisibleSample={onVisibleSample}
-                />
-              ))}
+              {filtered.map((voice, index) => renderVoiceCard(voice, index))}
             </div>
+          ) : (
+            <Accordion
+              multiple
+              value={openGroups ?? groupKeys}
+              onValueChange={setOpenGroups}
+              data-testid="voice-grid"
+            >
+              {groups.map((group) => (
+                <AccordionItem key={group.key} value={group.key}>
+                  <AccordionTrigger>
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-3 pr-2">
+                      <span className="truncate">{group.label}</span>
+                      <span className="shrink-0 text-sm font-normal text-muted-foreground">
+                        {group.items.length}
+                      </span>
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    <div className={cn("grid", voiceGridClass(view))}>
+                      {view === "table" ? (
+                        <VoiceTableHeader
+                          hasCheck={signedIn}
+                          hasActionsColumn={
+                            canVote || !signedIn || collections.length > 0
+                          }
+                        />
+                      ) : null}
+                      {group.items.map((voice, index) =>
+                        renderVoiceCard(voice, index)
+                      )}
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
           )}
         </div>
         {signedIn ? (
@@ -963,6 +937,9 @@ export function BrowseVoices({
           />
         ) : null}
       </div>
+      <span className="sr-only" data-testid="voice-count">
+        {voiceCountLabel}
+      </span>
     </div>
   )
 }

@@ -3,6 +3,13 @@
 import * as React from "react"
 import { motion } from "motion/react"
 
+import {
+  BrowseFilterAside,
+  ViewAsListOnly,
+} from "@/components/browse/browse-filter-aside"
+import { BrowsePageHeader } from "@/components/browse/browse-page-header"
+import { FilterTag } from "@/components/browse/filter-tag"
+import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { AddToPlaylistSelect } from "@/components/processed/add-to-playlist-select"
 import { NewPlaylistAside } from "@/components/processed/new-playlist-aside"
@@ -13,12 +20,15 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
-import { Button } from "@/components/ui/button"
 import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import { easeInOutTransition } from "@/lib/animation"
+import {
+  groupProcessedItems,
+  type ProcessedGroupBy,
+} from "@/lib/browse-group-by"
 import {
   addToPlaylist,
   fetchPlaylists,
@@ -32,38 +42,8 @@ import {
   processedItemTitle,
   relativeDayLabel,
 } from "@/lib/processed-title"
-import { listSources } from "@/lib/sources/registry"
-import { loadUserSources } from "@/lib/sources/storage"
 import { cn } from "@/lib/utils"
-
-type GroupBy = "source" | "voice" | "day" | "none"
-
-function FilterTag({
-  label,
-  selected,
-  onToggle,
-}: {
-  label: string
-  selected: boolean
-  onToggle: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={selected}
-      className={cn(
-        "rounded-md px-3 py-1.5 text-sm transition-colors",
-        "ring-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        selected
-          ? "bg-primary text-primary-foreground ring-primary"
-          : "bg-muted/60 text-foreground/80 ring-transparent hover:bg-muted"
-      )}
-    >
-      {label}
-    </button>
-  )
-}
+import { useBrowseFilterFacets } from "@/stores/browse-filter-facets"
 
 export function BrowseProcessed({
   voiceNames,
@@ -72,12 +52,15 @@ export function BrowseProcessed({
 }) {
   const { state } = useHelperStatus()
   const setAside = useSetInsetAside()
+  const setFilterAside = useSetFilterAside()
+  const facets = useBrowseFilterFacets()
   const { openItem, item: playing, releaseAside, restoreAside } =
     usePinnedPlayer()
   const [items, setItems] = React.useState<HelperProcessedItem[]>([])
   const [playlists, setPlaylists] = React.useState<HelperPlaylist[]>([])
   const [loading, setLoading] = React.useState(true)
   const [search, setSearch] = React.useState("")
+  const [filtersOpen, setFiltersOpen] = React.useState(false)
   const [selectedVoices, setSelectedVoices] = React.useState<Set<string>>(
     () => new Set()
   )
@@ -92,19 +75,24 @@ export function BrowseProcessed({
   const [dateFilter, setDateFilter] = React.useState<
     "all" | "today" | "week" | "older"
   >("all")
-  const [groupBy, setGroupBy] = React.useState<GroupBy>("source")
+  const [groupBy, setGroupBy] = React.useState<ProcessedGroupBy>("source")
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [playlistError, setPlaylistError] = React.useState<string | null>(null)
   const [createForRunId, setCreateForRunId] = React.useState<string | null>(
     null
   )
 
-  const sources = React.useMemo(() => listSources(loadUserSources()), [])
   const sourceNameById = React.useMemo(() => {
     const map = new Map<string, string>()
-    for (const source of sources) map.set(source.id, source.name)
+    for (const source of facets.sources) map.set(source.id, source.name)
     return map
-  }, [sources])
+  }, [facets.sources])
+
+  const modelNameById = React.useMemo(() => {
+    const map = new Map<string, string>()
+    for (const model of facets.models) map.set(model.id, model.name)
+    return map
+  }, [facets.models])
 
   const reload = React.useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
@@ -130,25 +118,6 @@ export function BrowseProcessed({
     void reload(controller.signal)
     return () => controller.abort()
   }, [state, reload])
-
-  const voiceOptions = React.useMemo(() => {
-    const ids = [...new Set(items.map((i) => i.voiceId).filter(Boolean))]
-    return ids.sort((a, b) =>
-      (voiceNames[a] ?? a).localeCompare(voiceNames[b] ?? b)
-    )
-  }, [items, voiceNames])
-
-  const modelOptions = React.useMemo(
-    () => [...new Set(items.map((i) => i.modelId).filter(Boolean))].sort(),
-    [items]
-  )
-
-  const sourceOptions = React.useMemo(() => {
-    const ids = [...new Set(items.map((i) => i.sourceId).filter(Boolean))] as string[]
-    return ids.sort((a, b) =>
-      (sourceNameById.get(a) ?? a).localeCompare(sourceNameById.get(b) ?? b)
-    )
-  }, [items, sourceNameById])
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -198,39 +167,16 @@ export function BrowseProcessed({
     voiceNames,
   ])
 
-  const groups = React.useMemo(() => {
-    if (groupBy === "none") {
-      return [{ key: "all", label: "All", items: filtered }]
-    }
-    const map = new Map<string, { label: string; items: HelperProcessedItem[] }>()
-    for (const item of filtered) {
-      let key: string
-      let label: string
-      if (groupBy === "source") {
-        if (!item.sourceId) {
-          key = "free-text"
-          label = "Free text"
-        } else {
-          key = item.sourceId
-          label = sourceNameById.get(item.sourceId) ?? item.sourceId
-        }
-      } else if (groupBy === "voice") {
-        key = item.voiceId || "unknown-voice"
-        label = voiceNames[item.voiceId] ?? item.voiceId ?? "Unknown voice"
-      } else {
-        key = relativeDayLabel(item.finishedAt)
-        label = key
-      }
-      const entry = map.get(key) ?? { label, items: [] }
-      entry.items.push(item)
-      map.set(key, entry)
-    }
-    return [...map.entries()].map(([key, value]) => ({
-      key,
-      label: value.label,
-      items: value.items,
-    }))
-  }, [filtered, groupBy, sourceNameById, voiceNames])
+  const groups = React.useMemo(
+    () =>
+      groupProcessedItems(filtered, groupBy, {
+        voiceName: (id) => voiceNames[id] ?? id ?? "Unknown voice",
+        modelName: (id) => modelNameById.get(id) ?? id,
+        sourceName: (id) =>
+          id ? (sourceNameById.get(id) ?? id) : "Free text",
+      }),
+    [filtered, groupBy, modelNameById, sourceNameById, voiceNames]
+  )
 
   const groupKeysSignature = `${groupBy}:${groups.map((g) => g.key).join("|")}`
   const groupKeys = React.useMemo(
@@ -268,6 +214,16 @@ export function BrowseProcessed({
   function selectItem(item: HelperProcessedItem) {
     setSelectedId(item.id)
     openItem(item, titleFor(item))
+  }
+
+  function clearFilters() {
+    setSearch("")
+    setSelectedVoices(new Set())
+    setSelectedModels(new Set())
+    setSelectedSources(new Set())
+    setChapteredOnly(false)
+    setFreeTextOnly(false)
+    setDateFilter("all")
   }
 
   async function onAddToPlaylist(runId: string, playlistId: string) {
@@ -314,178 +270,199 @@ export function BrowseProcessed({
     (freeTextOnly ? 1 : 0) +
     (dateFilter !== "all" ? 1 : 0)
 
-  return (
-    <div className="flex min-h-0 flex-1 gap-5 overflow-hidden">
-      <aside className="flex max-h-full w-72 shrink-0 flex-col self-start overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="font-heading text-base font-medium">All</h1>
-          <span className="text-sm text-muted-foreground">
-            {filtered.length} of {items.length}
-          </span>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2">
-          <Label htmlFor="processed-search">Search</Label>
-          <Input
-            id="processed-search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Text, source, voice…"
-          />
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2">
-          <Label htmlFor="processed-group-by">Group by</Label>
-          <FilterSelect
-            id="processed-group-by"
-            data-testid="processed-group-by"
-            value={groupBy}
-            onValueChange={(next) => setGroupBy(next as GroupBy)}
-            options={[
-              { value: "source", label: "Source" },
-              { value: "voice", label: "Voice" },
-              { value: "day", label: "Day" },
-              { value: "none", label: "None" },
-            ]}
-          />
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2">
-          <p className="text-sm font-medium text-muted-foreground">Date</p>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                ["all", "Any"],
-                ["today", "Today"],
-                ["week", "This week"],
-                ["older", "Older"],
-              ] as const
-            ).map(([value, label]) => (
-              <FilterTag
-                key={value}
-                label={label}
-                selected={dateFilter === value}
-                onToggle={() => setDateFilter(value)}
+  React.useEffect(() => {
+    if (!filtersOpen) {
+      setFilterAside(null)
+      return
+    }
+    setFilterAside(
+      <BrowseFilterAside
+        testId="processed-filters"
+        activeCount={activeFilterCount}
+        onClear={clearFilters}
+        onClose={() => setFiltersOpen(false)}
+        filterBy={
+          <>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="processed-search">Search</Label>
+              <Input
+                id="processed-search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Text, source, voice…"
               />
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2">
-          <p className="text-sm font-medium text-muted-foreground">Kind</p>
-          <div className="flex flex-wrap gap-2">
-            <FilterTag
-              label="Chaptered"
-              selected={chapteredOnly}
-              onToggle={() => {
-                setChapteredOnly((v) => !v)
-                if (!chapteredOnly) setFreeTextOnly(false)
-              }}
+            </div>
+            <div className="flex flex-col gap-2">
+              <p className="text-sm font-medium text-muted-foreground">Date</p>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["all", "Any"],
+                    ["today", "Today"],
+                    ["week", "This week"],
+                    ["older", "Older"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <FilterTag
+                    key={value}
+                    label={label}
+                    selected={dateFilter === value}
+                    onToggle={() => setDateFilter(value)}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <p className="text-sm font-medium text-muted-foreground">Kind</p>
+              <div className="flex flex-wrap gap-2">
+                <FilterTag
+                  label="Chaptered"
+                  selected={chapteredOnly}
+                  onToggle={() => {
+                    setChapteredOnly((v) => !v)
+                    if (!chapteredOnly) setFreeTextOnly(false)
+                  }}
+                />
+                <FilterTag
+                  label="Free text"
+                  selected={freeTextOnly}
+                  onToggle={() => {
+                    setFreeTextOnly((v) => !v)
+                    if (!freeTextOnly) setChapteredOnly(false)
+                  }}
+                />
+              </div>
+            </div>
+            {facets.voices.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Voice
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {facets.voices.map((voice) => (
+                    <FilterTag
+                      key={voice.id}
+                      label={voice.name}
+                      selected={selectedVoices.has(voice.id)}
+                      onToggle={() =>
+                        setSelectedVoices((prev) => {
+                          const next = new Set(prev)
+                          if (next.has(voice.id)) next.delete(voice.id)
+                          else next.add(voice.id)
+                          return next
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {facets.models.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Model
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {facets.models.map((model) => (
+                    <FilterTag
+                      key={model.id}
+                      label={model.name}
+                      selected={selectedModels.has(model.id)}
+                      onToggle={() =>
+                        setSelectedModels((prev) => {
+                          const next = new Set(prev)
+                          if (next.has(model.id)) next.delete(model.id)
+                          else next.add(model.id)
+                          return next
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {facets.sources.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Source
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {facets.sources.map((source) => (
+                    <FilterTag
+                      key={source.id}
+                      label={source.name}
+                      selected={selectedSources.has(source.id)}
+                      onToggle={() =>
+                        setSelectedSources((prev) => {
+                          const next = new Set(prev)
+                          if (next.has(source.id)) next.delete(source.id)
+                          else next.add(source.id)
+                          return next
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {playlistError ? (
+              <p className="text-sm text-destructive">{playlistError}</p>
+            ) : null}
+          </>
+        }
+        groupBy={
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="processed-group-by">Group by</Label>
+            <FilterSelect
+              id="processed-group-by"
+              data-testid="processed-group-by"
+              value={groupBy}
+              onValueChange={(next) => setGroupBy(next as ProcessedGroupBy)}
+              options={[
+                { value: "source", label: "Source" },
+                { value: "voice", label: "Voice" },
+                { value: "model", label: "Model" },
+                { value: "date", label: "Date" },
+                { value: "kind", label: "Kind" },
+                { value: "none", label: "None" },
+              ]}
             />
-            <FilterTag
-              label="Free text"
-              selected={freeTextOnly}
-              onToggle={() => {
-                setFreeTextOnly((v) => !v)
-                if (!freeTextOnly) setChapteredOnly(false)
-              }}
-            />
           </div>
-        </div>
+        }
+        viewAs={<ViewAsListOnly />}
+      />
+    )
+    return () => setFilterAside(null)
+  }, [
+    filtersOpen,
+    activeFilterCount,
+    search,
+    dateFilter,
+    chapteredOnly,
+    freeTextOnly,
+    selectedVoices,
+    selectedModels,
+    selectedSources,
+    facets.voices,
+    facets.models,
+    facets.sources,
+    groupBy,
+    playlistError,
+    setFilterAside,
+  ])
 
-        {voiceOptions.length > 0 ? (
-          <div className="mt-4 flex flex-col gap-2">
-            <p className="text-sm font-medium text-muted-foreground">Voice</p>
-            <div className="flex flex-wrap gap-2">
-              {voiceOptions.map((id) => (
-                <FilterTag
-                  key={id}
-                  label={voiceNames[id] ?? id}
-                  selected={selectedVoices.has(id)}
-                  onToggle={() =>
-                    setSelectedVoices((prev) => {
-                      const next = new Set(prev)
-                      if (next.has(id)) next.delete(id)
-                      else next.add(id)
-                      return next
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        ) : null}
+  const countLabel = `${filtered.length} of ${items.length}`
 
-        {modelOptions.length > 0 ? (
-          <div className="mt-4 flex flex-col gap-2">
-            <p className="text-sm font-medium text-muted-foreground">Model</p>
-            <div className="flex flex-wrap gap-2">
-              {modelOptions.map((id) => (
-                <FilterTag
-                  key={id}
-                  label={id}
-                  selected={selectedModels.has(id)}
-                  onToggle={() =>
-                    setSelectedModels((prev) => {
-                      const next = new Set(prev)
-                      if (next.has(id)) next.delete(id)
-                      else next.add(id)
-                      return next
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {sourceOptions.length > 0 ? (
-          <div className="mt-4 flex flex-col gap-2">
-            <p className="text-sm font-medium text-muted-foreground">Source</p>
-            <div className="flex flex-wrap gap-2">
-              {sourceOptions.map((id) => (
-                <FilterTag
-                  key={id}
-                  label={sourceNameById.get(id) ?? id}
-                  selected={selectedSources.has(id)}
-                  onToggle={() =>
-                    setSelectedSources((prev) => {
-                      const next = new Set(prev)
-                      if (next.has(id)) next.delete(id)
-                      else next.add(id)
-                      return next
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {activeFilterCount > 0 ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-4"
-            onClick={() => {
-              setSearch("")
-              setSelectedVoices(new Set())
-              setSelectedModels(new Set())
-              setSelectedSources(new Set())
-              setChapteredOnly(false)
-              setFreeTextOnly(false)
-              setDateFilter("all")
-            }}
-          >
-            Clear filters
-          </Button>
-        ) : null}
-
-        {playlistError ? (
-          <p className="mt-3 text-sm text-destructive">{playlistError}</p>
-        ) : null}
-      </aside>
-
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <BrowsePageHeader
+        title="All"
+        countLabel={countLabel}
+        filterOpen={filtersOpen}
+        onFilterClick={() => setFiltersOpen((open) => !open)}
+        activeFilterCount={activeFilterCount}
+        filterTestId="processed-filter-button"
+      />
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-3 [scrollbar-gutter:stable]">
         {state !== "connected" && state !== "checking" ? (
           <p className="py-12 text-center text-base text-muted-foreground">

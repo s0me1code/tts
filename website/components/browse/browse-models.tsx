@@ -5,142 +5,39 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 import { motion } from "motion/react"
 
+import {
+  BrowseFilterAside,
+  ViewAsListOnly,
+} from "@/components/browse/browse-filter-aside"
+import { BrowsePageHeader } from "@/components/browse/browse-page-header"
+import { FilterTag } from "@/components/browse/filter-tag"
+import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
+import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import type { CatalogModel } from "@/db/voices"
 import { easeInOutTransition } from "@/lib/animation"
+import { engineLabel } from "@/lib/browse-filter-facets"
+import { groupByEngine, type ModelGroupBy } from "@/lib/browse-group-by"
 import {
   fetchInstalledModels,
   formatModelSize,
   uninstallHelperModel,
 } from "@/lib/helper"
 import { cn } from "@/lib/utils"
+import { useBrowseFilterFacets } from "@/stores/browse-filter-facets"
 
 type InstalledCatalogModel = CatalogModel & {
   installedAt: string
-}
-
-function FilterTag({
-  label,
-  selected,
-  onToggle,
-  testId,
-}: {
-  label: string
-  selected: boolean
-  onToggle: () => void
-  testId: string
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      data-testid={testId}
-      aria-pressed={selected}
-      className={cn(
-        "rounded-md px-3 py-1.5 text-sm transition-colors",
-        "ring-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        selected
-          ? "bg-primary text-primary-foreground ring-primary"
-          : "bg-muted/60 text-foreground/80 ring-transparent hover:bg-muted hover:text-foreground"
-      )}
-    >
-      {label}
-    </button>
-  )
-}
-
-function FilterPanel({
-  search,
-  onSearch,
-  engines,
-  selectedEngines,
-  onToggleEngine,
-  onClear,
-  activeCount,
-  countLabel,
-}: {
-  search: string
-  onSearch: (value: string) => void
-  engines: string[]
-  selectedEngines: Set<string>
-  onToggleEngine: (engine: string) => void
-  onClear: () => void
-  activeCount: number
-  countLabel: string
-}) {
-  return (
-    <aside
-      className="flex max-h-full w-72 shrink-0 flex-col self-start overflow-y-auto rounded-xl border border-border bg-card text-card-foreground shadow-sm"
-      data-testid="model-filters"
-    >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 flex-1 flex-row items-baseline gap-2">
-          <h2 className="font-heading text-base font-medium text-foreground">
-            Filters
-          </h2>
-          <p
-            className="text-base text-muted-foreground"
-            data-testid="model-count"
-          >
-            {countLabel}
-          </p>
-        </div>
-        {activeCount > 0 ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 shrink-0 px-2.5 text-sm"
-            onClick={onClear}
-            data-testid="clear-model-filters"
-          >
-            Clear ({activeCount})
-          </Button>
-        ) : null}
-      </div>
-      <div className="flex flex-col gap-6 p-4">
-        <div className="flex flex-col gap-2">
-          <Label
-            htmlFor="model-search"
-            className="text-sm text-muted-foreground"
-          >
-            Search
-          </Label>
-          <Input
-            id="model-search"
-            data-testid="model-search"
-            placeholder="Model name…"
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            className="rounded-lg text-base"
-          />
-        </div>
-
-        {engines.length > 0 ? (
-          <fieldset className="flex flex-col gap-2.5">
-            <legend className="text-sm font-medium text-muted-foreground">
-              Engine
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {engines.map((engine) => (
-                <FilterTag
-                  key={engine}
-                  label={engine}
-                  selected={selectedEngines.has(engine)}
-                  onToggle={() => onToggleEngine(engine)}
-                  testId={`filter-engine-${engine.toLowerCase()}`}
-                />
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
-      </div>
-    </aside>
-  )
 }
 
 function modelTone(engine: string): string {
@@ -322,14 +219,18 @@ function matchesFilters(
 
 export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
   const setAside = useSetInsetAside()
+  const setFilterAside = useSetFilterAside()
+  const facets = useBrowseFilterFacets()
   const { state } = useHelperStatus()
   const [loadState, setLoadState] = React.useState<
     "loading" | "ready" | "helper_missing"
   >("loading")
   const [installed, setInstalled] = React.useState<InstalledCatalogModel[]>([])
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [filtersOpen, setFiltersOpen] = React.useState(false)
   const [search, setSearch] = React.useState("")
   const [engines, setEngines] = React.useState<Set<string>>(() => new Set())
+  const [groupBy, setGroupBy] = React.useState<ModelGroupBy>("none")
 
   const refreshInstalled = React.useCallback(
     async (signal?: AbortSignal) => {
@@ -370,19 +271,28 @@ export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
     return () => controller.abort()
   }, [refreshInstalled])
 
-  const engineOptions = React.useMemo(
-    () =>
-      [...new Set(installed.map((m) => m.engine))].sort((a, b) =>
-        a.localeCompare(b)
-      ),
-    [installed]
-  )
-
   const filtered = React.useMemo(
     () =>
       installed.filter((model) => matchesFilters(model, search, engines)),
     [installed, search, engines]
   )
+
+  const groups = React.useMemo(
+    () => groupByEngine(filtered, groupBy),
+    [filtered, groupBy]
+  )
+  const groupKeysSignature = `${groupBy}:${groups.map((g) => g.key).join("|")}`
+  const groupKeys = React.useMemo(
+    () => groups.map((g) => g.key),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by signature
+    [groupKeysSignature]
+  )
+  const [openGroups, setOpenGroups] = React.useState<string[] | undefined>(
+    undefined
+  )
+  React.useEffect(() => {
+    setOpenGroups(groupKeys)
+  }, [groupKeys])
 
   const selected = React.useMemo(
     () => filtered.find((m) => m.id === selectedId) ?? null,
@@ -391,11 +301,95 @@ export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
 
   const activeFilterCount = engines.size + (search.trim() ? 1 : 0)
 
+  function clearFilters() {
+    setSearch("")
+    setEngines(new Set())
+  }
+
   React.useEffect(() => {
     if (selectedId && !filtered.some((m) => m.id === selectedId)) {
       setSelectedId(null)
     }
   }, [filtered, selectedId])
+
+  React.useEffect(() => {
+    if (!filtersOpen) {
+      setFilterAside(null)
+      return
+    }
+    setFilterAside(
+      <BrowseFilterAside
+        testId="model-filters"
+        activeCount={activeFilterCount}
+        onClear={clearFilters}
+        onClose={() => setFiltersOpen(false)}
+        filterBy={
+          <>
+            <div className="flex flex-col gap-2">
+              <Label
+                htmlFor="model-search"
+                className="text-sm text-muted-foreground"
+              >
+                Search
+              </Label>
+              <Input
+                id="model-search"
+                data-testid="model-search"
+                placeholder="Model name…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="rounded-lg text-base"
+              />
+            </div>
+            {facets.engines.length > 0 ? (
+              <fieldset className="flex flex-col gap-2.5">
+                <legend className="text-sm font-medium text-muted-foreground">
+                  Engine
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {facets.engines.map((engine) => (
+                    <FilterTag
+                      key={engine}
+                      label={engineLabel(engine)}
+                      selected={engines.has(engine)}
+                      onToggle={() =>
+                        setEngines((prev) => toggleInSet(prev, engine))
+                      }
+                      testId={`filter-engine-${engine.toLowerCase()}`}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+          </>
+        }
+        groupBy={
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="model-group-by">Group by</Label>
+            <FilterSelect
+              id="model-group-by"
+              data-testid="model-group-by"
+              value={groupBy}
+              onValueChange={(next) => setGroupBy(next as ModelGroupBy)}
+              options={[
+                { value: "none", label: "None" },
+                { value: "engine", label: "Engine" },
+              ]}
+            />
+          </div>
+        }
+        viewAs={<ViewAsListOnly />}
+      />
+    )
+  }, [
+    filtersOpen,
+    setFilterAside,
+    activeFilterCount,
+    search,
+    engines,
+    facets.engines,
+    groupBy,
+  ])
 
   React.useEffect(() => {
     if (!selected) {
@@ -413,9 +407,10 @@ export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
         }}
       />
     )
-
-    return () => setAside(null)
   }, [selected, setAside])
+
+  React.useEffect(() => () => setAside(null), [setAside])
+  React.useEffect(() => () => setFilterAside(null), [setFilterAside])
 
   const countLabel =
     loadState === "loading"
@@ -424,22 +419,29 @@ export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
         ? `${filtered.length} models`
         : `${filtered.length} of ${installed.length} models`
 
-  return (
-    <div className="flex min-h-0 flex-1 gap-5 overflow-hidden">
-      <FilterPanel
-        search={search}
-        onSearch={setSearch}
-        engines={engineOptions}
-        selectedEngines={engines}
-        onToggleEngine={(engine) =>
-          setEngines((prev) => toggleInSet(prev, engine))
-        }
-        onClear={() => {
-          setSearch("")
-          setEngines(new Set())
+  function renderModelCard(model: InstalledCatalogModel, index: number) {
+    return (
+      <ModelCardView
+        key={model.id}
+        model={model}
+        index={index}
+        selected={selectedId === model.id}
+        onSelect={() => {
+          setSelectedId((current) => (current === model.id ? null : model.id))
         }}
-        activeCount={activeFilterCount}
+      />
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <BrowsePageHeader
+        title="Models"
         countLabel={countLabel}
+        filterOpen={filtersOpen}
+        onFilterClick={() => setFiltersOpen((open) => !open)}
+        activeFilterCount={activeFilterCount}
+        filterTestId="model-filter-button"
       />
       <div className="min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pr-3">
         {loadState === "loading" ? (
@@ -465,24 +467,41 @@ export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
               ? "No models installed yet. Install one from Browse Voices."
               : "No models match these filters."}
           </p>
-        ) : (
+        ) : groupBy === "none" ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {filtered.map((model, index) => (
-              <ModelCardView
-                key={model.id}
-                model={model}
-                index={index}
-                selected={selectedId === model.id}
-                onSelect={() =>
-                  setSelectedId((current) =>
-                    current === model.id ? null : model.id
-                  )
-                }
-              />
-            ))}
+            {filtered.map((model, index) => renderModelCard(model, index))}
           </div>
+        ) : (
+          <Accordion
+            multiple
+            value={openGroups ?? groupKeys}
+            onValueChange={setOpenGroups}
+          >
+            {groups.map((group) => (
+              <AccordionItem key={group.key} value={group.key}>
+                <AccordionTrigger>
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-3 pr-2">
+                    <span className="truncate">{group.label}</span>
+                    <span className="shrink-0 text-sm font-normal text-muted-foreground">
+                      {group.items.length}
+                    </span>
+                  </span>
+                </AccordionTrigger>
+                <AccordionContent>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                    {group.items.map((model, index) =>
+                      renderModelCard(model, index)
+                    )}
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
         )}
       </div>
+      <span className="sr-only" data-testid="model-count">
+        {countLabel}
+      </span>
     </div>
   )
 }

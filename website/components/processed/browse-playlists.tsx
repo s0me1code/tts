@@ -5,15 +5,31 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon, PlayIcon } from "@hugeicons/core-free-icons"
 import { motion } from "motion/react"
 
+import {
+  BrowseFilterAside,
+  ViewAsListOnly,
+} from "@/components/browse/browse-filter-aside"
+import { BrowsePageHeader } from "@/components/browse/browse-page-header"
+import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { usePinnedPlayer } from "@/components/processed/pinned-player"
 import { YoutubeExportAside } from "@/components/processed/youtube-export-aside"
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
 import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import { easeInOutTransition } from "@/lib/animation"
+import {
+  groupPlaylists,
+  type PlaylistGroupBy,
+} from "@/lib/browse-group-by"
 import {
   createPlaylist,
   deletePlaylist,
@@ -27,9 +43,8 @@ import {
   type HelperPlaylistItem,
 } from "@/lib/helper"
 import { formatDuration, processedItemTitle } from "@/lib/processed-title"
-import { listSources } from "@/lib/sources/registry"
-import { loadUserSources } from "@/lib/sources/storage"
 import { cn } from "@/lib/utils"
+import { useBrowseFilterFacets } from "@/stores/browse-filter-facets"
 
 type SortMode = "recent" | "name" | "length"
 
@@ -40,14 +55,18 @@ export function BrowsePlaylists({
 }) {
   const { state } = useHelperStatus()
   const setAside = useSetInsetAside()
+  const setFilterAside = useSetFilterAside()
+  const facets = useBrowseFilterFacets()
   const { openItem, item: playing } = usePinnedPlayer()
   const [playlists, setPlaylists] = React.useState<HelperPlaylist[]>([])
   const [loading, setLoading] = React.useState(true)
   const [search, setSearch] = React.useState("")
+  const [filtersOpen, setFiltersOpen] = React.useState(false)
   const [emptiness, setEmptiness] = React.useState<"all" | "empty" | "tracks">(
     "all"
   )
   const [sort, setSort] = React.useState<SortMode>("recent")
+  const [groupBy, setGroupBy] = React.useState<PlaylistGroupBy>("none")
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [tracks, setTracks] = React.useState<HelperPlaylistItem[]>([])
   const [error, setError] = React.useState<string | null>(null)
@@ -56,11 +75,11 @@ export function BrowsePlaylists({
 
   const sourceNameById = React.useMemo(() => {
     const map = new Map<string, string>()
-    for (const source of listSources(loadUserSources())) {
+    for (const source of facets.sources) {
       map.set(source.id, source.name)
     }
     return map
-  }, [])
+  }, [facets.sources])
 
   const reload = React.useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
@@ -122,6 +141,25 @@ export function BrowsePlaylists({
   }, [playlists, search, emptiness, sort])
 
   const selected = filtered.find((p) => p.id === selectedId) ?? null
+  const groups = React.useMemo(
+    () => groupPlaylists(filtered, groupBy),
+    [filtered, groupBy]
+  )
+  const groupKeysSignature = `${groupBy}:${groups.map((g) => g.key).join("|")}`
+  const groupKeys = React.useMemo(
+    () => groups.map((g) => g.key),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by signature
+    [groupKeysSignature]
+  )
+  const [openGroups, setOpenGroups] = React.useState<string[] | undefined>(
+    undefined
+  )
+  React.useEffect(() => {
+    setOpenGroups(groupKeys)
+  }, [groupKeys])
+
+  const activeFilterCount =
+    (search.trim() ? 1 : 0) + (emptiness !== "all" ? 1 : 0)
 
   function trackTitle(track: HelperPlaylistItem): string {
     return processedItemTitle(
@@ -167,6 +205,90 @@ export function BrowsePlaylists({
 
   const playingRef = React.useRef(playing)
   playingRef.current = playing
+
+  React.useEffect(() => {
+    if (!filtersOpen) {
+      setFilterAside(null)
+      return
+    }
+    setFilterAside(
+      <BrowseFilterAside
+        testId="playlist-filters"
+        activeCount={activeFilterCount}
+        onClear={() => {
+          setSearch("")
+          setEmptiness("all")
+        }}
+        onClose={() => setFiltersOpen(false)}
+        filterBy={
+          <>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="playlist-search">Search</Label>
+              <Input
+                id="playlist-search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Name…"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="playlist-emptiness">Tracks</Label>
+              <FilterSelect
+                id="playlist-emptiness"
+                value={emptiness}
+                onValueChange={(next) =>
+                  setEmptiness(next as typeof emptiness)
+                }
+                options={[
+                  { value: "all", label: "Any" },
+                  { value: "tracks", label: "Has tracks" },
+                  { value: "empty", label: "Empty" },
+                ]}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="playlist-sort">Sort</Label>
+              <FilterSelect
+                id="playlist-sort"
+                value={sort}
+                onValueChange={(next) => setSort(next as SortMode)}
+                options={[
+                  { value: "recent", label: "Recent" },
+                  { value: "name", label: "Name" },
+                  { value: "length", label: "Length" },
+                ]}
+              />
+            </div>
+          </>
+        }
+        groupBy={
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="playlist-group-by">Group by</Label>
+            <FilterSelect
+              id="playlist-group-by"
+              data-testid="playlist-group-by"
+              value={groupBy}
+              onValueChange={(next) => setGroupBy(next as PlaylistGroupBy)}
+              options={[
+                { value: "none", label: "None" },
+                { value: "tracks", label: "Tracks" },
+              ]}
+            />
+          </div>
+        }
+        viewAs={<ViewAsListOnly />}
+      />
+    )
+    return () => setFilterAside(null)
+  }, [
+    filtersOpen,
+    activeFilterCount,
+    search,
+    emptiness,
+    sort,
+    groupBy,
+    setFilterAside,
+  ])
 
   React.useEffect(() => {
     // Reader owns the inset aside while a track is open.
@@ -294,54 +416,47 @@ export function BrowsePlaylists({
     exportMode,
   ])
 
-  return (
-    <div className="flex min-h-0 flex-1 gap-5 overflow-hidden">
-      <aside className="flex max-h-full w-72 shrink-0 flex-col self-start overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="font-heading text-base font-medium">Playlists</h1>
-          <span className="text-sm text-muted-foreground">
-            {filtered.length}
-          </span>
-        </div>
-        <div className="mt-4 flex flex-col gap-2">
-          <Label htmlFor="playlist-search">Search</Label>
-          <Input
-            id="playlist-search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Name…"
-          />
-        </div>
-        <div className="mt-4 flex flex-col gap-2">
-          <Label htmlFor="playlist-emptiness">Tracks</Label>
-          <FilterSelect
-            id="playlist-emptiness"
-            value={emptiness}
-            onValueChange={(next) =>
-              setEmptiness(next as typeof emptiness)
-            }
-            options={[
-              { value: "all", label: "Any" },
-              { value: "tracks", label: "Has tracks" },
-              { value: "empty", label: "Empty" },
-            ]}
-          />
-        </div>
-        <div className="mt-4 flex flex-col gap-2">
-          <Label htmlFor="playlist-sort">Sort</Label>
-          <FilterSelect
-            id="playlist-sort"
-            value={sort}
-            onValueChange={(next) => setSort(next as SortMode)}
-            options={[
-              { value: "recent", label: "Recent" },
-              { value: "name", label: "Name" },
-              { value: "length", label: "Length" },
-            ]}
-          />
-        </div>
-      </aside>
+  function renderPlaylistCard(playlist: HelperPlaylist, index: number) {
+    return (
+      <motion.button
+        key={playlist.id}
+        type="button"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          ...easeInOutTransition,
+          delay: Math.min(index, 12) * 0.02,
+        }}
+        data-testid={`playlist-card-${playlist.id}`}
+        onClick={() => setSelectedId(playlist.id)}
+        className={cn(
+          "flex min-h-28 flex-col justify-between rounded-xl border px-4 py-4 text-left transition-colors",
+          selectedId === playlist.id
+            ? "border-primary bg-muted"
+            : "border-border bg-card hover:bg-muted/40"
+        )}
+      >
+        <span className="font-heading text-base font-medium text-foreground">
+          {playlist.name}
+        </span>
+        <span className="text-sm text-muted-foreground">
+          {playlist.trackCount} tracks ·{" "}
+          {formatDuration(playlist.totalDurationSeconds)}
+        </span>
+      </motion.button>
+    )
+  }
 
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <BrowsePageHeader
+        title="Playlists"
+        countLabel={`${filtered.length}`}
+        filterOpen={filtersOpen}
+        onFilterClick={() => setFiltersOpen((open) => !open)}
+        activeFilterCount={activeFilterCount}
+        filterTestId="playlist-filter-button"
+      />
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-3 [scrollbar-gutter:stable]">
         {state !== "connected" && state !== "checking" ? (
           <p className="py-12 text-center text-base text-muted-foreground">
@@ -351,7 +466,7 @@ export function BrowsePlaylists({
           <p className="py-12 text-center text-base text-muted-foreground">
             Loading…
           </p>
-        ) : (
+        ) : groupBy === "none" ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button
               type="button"
@@ -366,37 +481,51 @@ export function BrowsePlaylists({
                 Create in the aside
               </span>
             </button>
-            {filtered.map((playlist, index) => (
-              <motion.button
-                key={playlist.id}
+            {filtered.map((playlist, index) =>
+              renderPlaylistCard(playlist, index)
+            )}
+          </div>
+        ) : (
+          <Accordion
+            multiple
+            value={openGroups ?? groupKeys}
+            onValueChange={setOpenGroups}
+          >
+            <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <button
                 type="button"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  ...easeInOutTransition,
-                  delay: Math.min(index, 12) * 0.02,
-                }}
-                data-testid={`playlist-card-${playlist.id}`}
-                aria-pressed={selectedId === playlist.id}
-                onClick={() => setSelectedId(playlist.id)}
-                className={cn(
-                  "flex min-h-28 flex-col justify-between rounded-xl border px-4 py-4 text-left transition-colors",
-                  selectedId === playlist.id
-                    ? "border-primary bg-muted"
-                    : "border-border bg-card hover:bg-muted/40"
-                )}
+                className="flex min-h-28 flex-col justify-center rounded-xl border border-dashed border-border px-4 py-4 text-left hover:bg-muted/40"
+                data-testid="playlist-new-card"
+                onClick={() => setSelectedId(null)}
               >
-                <span className="font-heading text-lg font-medium">
-                  {playlist.name}
+                <span className="font-heading text-base font-medium">
+                  New playlist
                 </span>
                 <span className="text-sm text-muted-foreground">
-                  {playlist.trackCount} track
-                  {playlist.trackCount === 1 ? "" : "s"} ·{" "}
-                  {formatDuration(playlist.totalDurationSeconds)}
+                  Create in the aside
                 </span>
-              </motion.button>
+              </button>
+            </div>
+            {groups.map((group) => (
+              <AccordionItem key={group.key} value={group.key}>
+                <AccordionTrigger>
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-3 pr-2">
+                    <span className="truncate">{group.label}</span>
+                    <span className="shrink-0 text-sm font-normal text-muted-foreground">
+                      {group.items.length}
+                    </span>
+                  </span>
+                </AccordionTrigger>
+                <AccordionContent>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {group.items.map((playlist, index) =>
+                      renderPlaylistCard(playlist, index)
+                    )}
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
             ))}
-          </div>
+          </Accordion>
         )}
       </div>
     </div>

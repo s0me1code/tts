@@ -5,6 +5,7 @@ test.describe("Models browse against helper", () => {
     page,
   }) => {
     await page.goto("/local/models")
+    await page.getByTestId("model-filter-button").click()
     await expect(page.getByTestId("model-filters")).toBeVisible({
       timeout: 60_000,
     })

@@ -5,6 +5,7 @@ test.describe("Kokoro browse against real catalog", () => {
     page,
   }) => {
     await page.goto("/")
+    await page.getByTestId("voice-filter-button").click()
     await expect(page.getByTestId("voice-filters")).toBeVisible()
     await expect(page.getByTestId("voice-count")).toContainText("voices")
 
@@ -58,6 +59,7 @@ test.describe("Kokoro browse against real catalog", () => {
       window.localStorage.removeItem("tts.browse-voices.filters")
     )
     await page.goto("/")
+    await page.getByTestId("voice-filter-button").click()
     await expect(page.getByTestId("voice-filters")).toBeVisible()
 
     await page.getByTestId("voice-search").fill("Heart")
@@ -76,6 +78,7 @@ test.describe("Kokoro browse against real catalog", () => {
       window.localStorage.removeItem("tts.browse-voices.filters")
     )
     await page.goto("/")
+    await page.getByTestId("voice-filter-button").click()
     await expect(page.getByTestId("voice-filters")).toBeVisible()
     await page.getByTestId("filter-gender-female").click()
     await expect(page.getByTestId("filter-gender-female")).toHaveAttribute(
