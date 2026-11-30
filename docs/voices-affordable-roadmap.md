@@ -12,7 +12,7 @@ Make the site the place to **browse and compare affordable TTS voices**.
 
 ## Product rules
 
-- Voices stay **owner-curated** (no user cloning uploads).
+- Catalog voices stay **owner-curated**. Chatterbox user clones (reference + sample only) are allowed with private/public visibility.
 - German-first for new **processed sample** seeding; other languages expand later.
 - Cloud: browse samples first; BYO-key Kitchen synth later.
 - XTTS: personal/NC badge; skip for commercial deployment if needed.
@@ -24,7 +24,7 @@ Make the site the place to **browse and compare affordable TTS voices**.
 | Kokoro-82M | local | yes | yes | Done |
 | Qwen3-TTS | local | yes | yes | Done (German samples seeded) |
 | Piper (piper1-gpl) | local | yes | yes | German voices first; check each `MODEL_CARD` |
-| Chatterbox | local | yes | yes (later cloning UI) | Engine kept; no curated samples — cloning screen later |
+| Chatterbox | local | yes | yes | Curated defaults + Clone page (sample only; Kitchen for chapters) |
 | Coqui XTTS-v2 | local NC | yes | yes | Curated refs; non-commercial license |
 | Azure Speech | cloud | yes | BYO later | Owner-seed samples |
 | Google Cloud TTS | cloud | yes | BYO later | Owner-seed samples |
@@ -106,7 +106,7 @@ External packs: same Postgres rows; `sizeBytes=0` or metadata-only; no helper do
 | 3 | Azure German neural external pack | done (catalog + `scripts/seed-cloud-samples.py --provider azure`) |
 | 4 | Google German external pack | done (catalog + cloud seed script) |
 | 5 | Polly German external pack | done (catalog + cloud seed script) |
-| 6 | Chatterbox local | done (catalog + engine; no sample seed — cloning screen later) |
+| 6 | Chatterbox local | done (catalog + engine + Clone page + `seed-chatterbox-samples.py`) |
 | 7 | XTTS-v2 curated NC | done (catalog + engine + seed script) |
 | 8 | Cloud BYO-key Kitchen | done (helper `/cloud-credentials` + Local → Models panel + job dispatch) |
 | 9 | Expand non-German samples | done (`seed-qwen-samples.py --lang`, `seed-xtts-samples.py --lang`) |
@@ -121,5 +121,5 @@ External packs: same Postgres rows; `sizeBytes=0` or metadata-only; no helper do
 ## Out of scope
 
 - edge-tts / Edge Read Aloud as product voices
-- User-uploaded voice cloning
+- User cloning on engines other than Chatterbox
 - Paying owner cloud quota for all users’ chapter processing

@@ -15,9 +15,10 @@ piper-tts
 # Cloud BYO synth (optional until configured).
 boto3
 google-cloud-texttospeech
-# Chatterbox / XTTS are heavy — install on demand:
-#   pip install chatterbox-tts
-#   pip install TTS   # Coqui XTTS-v2, CPML non-commercial
+# Chatterbox / XTTS are heavy — helper install_model() also ensures the
+# Python package (--no-deps so the helper torch stack is not downgraded):
+#   uv pip install chatterbox-tts --python .venv/bin/python --no-deps
+#   uv pip install TTS --python .venv/bin/python --no-deps
 # Browser TLS impersonation for Cloudflare-fronted novel sources.
 curl_cffi>=0.7.0
 # YouTube caption export (OAuth + resumable upload).

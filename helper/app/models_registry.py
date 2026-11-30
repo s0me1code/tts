@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import importlib
 import shutil
+import subprocess
+import sys
+from collections.abc import Callable
 from pathlib import Path
+
+from tqdm.auto import tqdm as tqdm_auto
 
 from app.local_db import db
 from app.paths import model_dir
+
+ProgressCb = Callable[[float, str], None]
 
 KOKORO_MODEL_ID = "kokoro-82m"
 KOKORO_HF_REPO = "hexgrad/Kokoro-82M"
@@ -107,7 +115,33 @@ def list_installed() -> list[dict[str, str]]:
     return out
 
 
-def install_model(model_id: str) -> Path:
+def _report(on_progress: ProgressCb | None, value: float, detail: str = "") -> None:
+    if on_progress is None:
+        return
+    on_progress(max(0.0, min(1.0, value)), detail)
+
+
+def _tqdm_class_for(on_progress: ProgressCb | None, lo: float, hi: float, detail: str):
+    if on_progress is None:
+        return None
+
+    class _ProgressTqdm(tqdm_auto):  # type: ignore[misc, valid-type]
+        def update(self, n: float = 1) -> bool | None:  # type: ignore[override]
+            result = super().update(n)
+            total = float(self.total or 0)
+            if total > 0:
+                frac = float(self.n) / total
+                _report(on_progress, lo + (hi - lo) * frac, detail)
+            return result
+
+    return _ProgressTqdm
+
+
+def install_model(
+    model_id: str,
+    *,
+    on_progress: ProgressCb | None = None,
+) -> Path:
     if model_id not in KNOWN_MODEL_IDS:
         raise ValueError(f"unknown model: {model_id}")
 
@@ -118,35 +152,132 @@ def install_model(model_id: str) -> Path:
         )
 
     target = model_dir(model_id)
-    if is_installed(model_id):
-        return target
+    already = is_installed(model_id)
+    _report(on_progress, 0.02, "starting")
 
-    target.mkdir(parents=True, exist_ok=True)
-    if model_id == KOKORO_MODEL_ID:
-        _download_kokoro(target)
-    elif model_id == QWEN_TTS_MODEL_ID:
-        _download_hf_repo(QWEN_TTS_HF_REPO, target)
-    elif model_id == QWEN_ALIGNER_MODEL_ID:
-        _download_hf_repo(QWEN_ALIGNER_HF_REPO, target)
-    elif model_id == PIPER_MODEL_ID:
-        _download_piper(target)
-    elif model_id == CHATTERBOX_MODEL_ID:
-        _download_hf_repo(CHATTERBOX_HF_REPO, target)
-    elif model_id == XTTS_MODEL_ID:
-        _download_hf_repo(XTTS_HF_REPO, target)
+    if not already:
+        target.mkdir(parents=True, exist_ok=True)
+        _report(on_progress, 0.05, "downloading weights")
+        if model_id == KOKORO_MODEL_ID:
+            _download_kokoro(target, on_progress=on_progress)
+        elif model_id == QWEN_TTS_MODEL_ID:
+            _download_hf_repo(QWEN_TTS_HF_REPO, target, on_progress=on_progress)
+        elif model_id == QWEN_ALIGNER_MODEL_ID:
+            _download_hf_repo(QWEN_ALIGNER_HF_REPO, target, on_progress=on_progress)
+        elif model_id == PIPER_MODEL_ID:
+            _download_piper(target, on_progress=on_progress)
+        elif model_id == CHATTERBOX_MODEL_ID:
+            _download_hf_repo(CHATTERBOX_HF_REPO, target, on_progress=on_progress)
+        elif model_id == XTTS_MODEL_ID:
+            _download_hf_repo(XTTS_HF_REPO, target, on_progress=on_progress)
+        else:
+            raise ValueError(f"no installer for model: {model_id}")
+
+        with db() as conn:
+            conn.execute(
+                """
+                INSERT INTO installed_models (model_id)
+                VALUES (?)
+                ON CONFLICT(model_id) DO NOTHING
+                """,
+                (model_id,),
+            )
+        _report(on_progress, 0.9, "weights ready")
     else:
-        raise ValueError(f"no installer for model: {model_id}")
+        _report(on_progress, 0.7, "weights already present")
 
-    with db() as conn:
-        conn.execute(
-            """
-            INSERT INTO installed_models (model_id)
-            VALUES (?)
-            ON CONFLICT(model_id) DO NOTHING
-            """,
-            (model_id,),
-        )
+    # Weights-only install left engines import-broken; always ensure runtime pkgs.
+    if model_id == CHATTERBOX_MODEL_ID:
+        _report(on_progress, 0.92, "ensuring chatterbox runtime")
+        ensure_chatterbox_runtime()
+    elif model_id == XTTS_MODEL_ID:
+        _report(on_progress, 0.92, "ensuring Coqui TTS runtime")
+        ensure_python_package("TTS", "TTS", no_deps=True)
+
+    _report(on_progress, 1.0, "done")
     return target
+
+
+# chatterbox-tts pins torch==2.6 — install the wheel without deps, then these.
+_CHATTERBOX_RUNTIME_DEPS = (
+    "perth",
+    "diffusers==0.29.0",
+    "conformer==0.3.2",
+    "s3tokenizer",
+    "pykakasi==2.3.0",
+    "pyloudnorm",
+    "omegaconf",
+    "spacy-pkuseg",
+)
+
+
+def _uv_or_pip_install(*packages: str, no_deps: bool = False) -> None:
+    if not packages:
+        return
+    uv = shutil.which("uv")
+    if uv:
+        cmd = [uv, "pip", "install", *packages, "--python", sys.executable]
+    else:
+        cmd = [sys.executable, "-m", "pip", "install", *packages]
+    if no_deps:
+        cmd.append("--no-deps")
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()
+        raise RuntimeError(
+            f"failed to install {' '.join(packages)}: {detail or exc}"
+        ) from exc
+    importlib.invalidate_caches()
+
+
+def ensure_python_package(
+    dist_name: str,
+    import_name: str,
+    *,
+    no_deps: bool = False,
+) -> None:
+    """Install a PyPI package into this interpreter if `import_name` is missing."""
+    try:
+        importlib.import_module(import_name)
+        return
+    except ImportError:
+        pass
+
+    _uv_or_pip_install(dist_name, no_deps=no_deps)
+    try:
+        importlib.import_module(import_name)
+    except ImportError as exc:
+        raise RuntimeError(
+            f"installed {dist_name} but still cannot import {import_name}"
+        ) from exc
+
+
+def ensure_chatterbox_runtime() -> None:
+    """Ensure chatterbox imports without downgrading the helper torch stack."""
+    try:
+        importlib.import_module("chatterbox.mtl_tts")
+        return
+    except ImportError:
+        pass
+    try:
+        importlib.import_module("chatterbox.tts")
+        return
+    except ImportError:
+        pass
+
+    _uv_or_pip_install("chatterbox-tts", no_deps=True)
+    _uv_or_pip_install(*_CHATTERBOX_RUNTIME_DEPS)
+    try:
+        importlib.import_module("chatterbox.mtl_tts")
+    except ImportError:
+        try:
+            importlib.import_module("chatterbox.tts")
+        except ImportError as exc:
+            raise RuntimeError(
+                "chatterbox-tts is installed but still cannot import; "
+                "try: uv pip install chatterbox-tts --python .venv/bin/python --no-deps"
+            ) from exc
 
 
 def uninstall_model(model_id: str) -> None:
@@ -166,9 +297,17 @@ def uninstall_model(model_id: str) -> None:
         )
 
 
-def _download_kokoro(target: Path) -> None:
+def _download_kokoro(
+    target: Path,
+    *,
+    on_progress: ProgressCb | None = None,
+) -> None:
     from huggingface_hub import snapshot_download
 
+    tqdm_class = _tqdm_class_for(on_progress, 0.05, 0.88, "downloading Kokoro")
+    kwargs = {}
+    if tqdm_class is not None:
+        kwargs["tqdm_class"] = tqdm_class
     snapshot_download(
         repo_id=KOKORO_HF_REPO,
         local_dir=str(target),
@@ -177,19 +316,34 @@ def _download_kokoro(target: Path) -> None:
             "config.json",
             "voices/*.pt",
         ],
+        **kwargs,
     )
 
 
-def _download_hf_repo(repo_id: str, target: Path) -> None:
+def _download_hf_repo(
+    repo_id: str,
+    target: Path,
+    *,
+    on_progress: ProgressCb | None = None,
+) -> None:
     from huggingface_hub import snapshot_download
 
+    tqdm_class = _tqdm_class_for(on_progress, 0.05, 0.88, f"downloading {repo_id}")
+    kwargs = {}
+    if tqdm_class is not None:
+        kwargs["tqdm_class"] = tqdm_class
     snapshot_download(
         repo_id=repo_id,
         local_dir=str(target),
+        **kwargs,
     )
 
 
-def _download_piper(target: Path) -> None:
+def _download_piper(
+    target: Path,
+    *,
+    on_progress: ProgressCb | None = None,
+) -> None:
     from huggingface_hub import snapshot_download
 
     raw = target / "_hf"
@@ -197,11 +351,17 @@ def _download_piper(target: Path) -> None:
     voices_dir.mkdir(parents=True, exist_ok=True)
     raw.mkdir(parents=True, exist_ok=True)
 
+    tqdm_class = _tqdm_class_for(on_progress, 0.05, 0.8, "downloading Piper voices")
+    kwargs = {}
+    if tqdm_class is not None:
+        kwargs["tqdm_class"] = tqdm_class
     snapshot_download(
         repo_id=PIPER_VOICES_HF_REPO,
         local_dir=str(raw),
         allow_patterns=["de/de_DE/**"],
+        **kwargs,
     )
+    _report(on_progress, 0.82, "flattening Piper voices")
 
     wanted = set(PIPER_GERMAN_VOICE_IDS)
     for onnx in raw.rglob("*.onnx"):

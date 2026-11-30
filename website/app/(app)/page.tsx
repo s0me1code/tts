@@ -16,7 +16,7 @@ export default async function Page() {
   await seedAllVoiceCatalogs()
   const account = await getOptionalAccount()
   const [voices, installInfos] = await Promise.all([
-    listVoiceCards(),
+    listVoiceCards(account?.id ?? null),
     listVoiceInstallInfo(),
   ])
   const installByVoiceId = Object.fromEntries(

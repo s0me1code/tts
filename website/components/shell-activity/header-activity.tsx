@@ -3,78 +3,17 @@
 import * as React from "react"
 import { motion } from "motion/react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Cancel01Icon,
-  Download01Icon,
-  PauseIcon,
-  PlayIcon,
-} from "@hugeicons/core-free-icons"
+import { Cancel01Icon, PauseIcon, PlayIcon } from "@hugeicons/core-free-icons"
 
 import {
   useShellActivity,
-  type ShellDownload,
   type ShellNowPlaying,
 } from "@/components/shell-activity/shell-activity"
 import { Button } from "@/components/ui/button"
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import {
   easeInOutTransition,
   headerActivityVariants,
 } from "@/lib/animation"
-import { cn } from "@/lib/utils"
-
-function downloadTooltip(download: ShellDownload): string {
-  if (download.status === "error") {
-    return download.error ?? `${download.label} failed`
-  }
-  if (download.status === "done") {
-    return `${download.label} · Done`
-  }
-  const detail = download.detail ? ` · ${download.detail}` : ""
-  return `${download.label}${detail}`
-}
-
-function HeaderDownloadIcon({ downloads }: { downloads: ShellDownload[] }) {
-  const primary = downloads[0]
-  if (!primary) return null
-
-  const failed = downloads.some((d) => d.status === "error")
-  const done = downloads.every((d) => d.status === "done")
-  const label =
-    downloads.length === 1
-      ? downloadTooltip(primary)
-      : `${downloads.length} downloads · ${downloadTooltip(primary)}`
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className={cn(
-              "inline-flex size-8 items-center justify-center rounded-lg border border-border",
-              failed && "text-destructive",
-              done && "text-emerald-500",
-              !failed && !done && "text-muted-foreground"
-            )}
-            data-testid="shell-download-widget"
-            aria-label={label}
-          />
-        }
-      >
-        <HugeiconsIcon
-          icon={Download01Icon}
-          strokeWidth={2}
-          className={cn("size-4", !failed && !done && "animate-pulse")}
-        />
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 function HeaderAudioPill({ session }: { session: ShellNowPlaying }) {
   return (
@@ -123,18 +62,16 @@ function HeaderAudioPill({ session }: { session: ShellNowPlaying }) {
   )
 }
 
+/** Center header: now-playing only (downloads sit beside Connect). */
 export function HeaderActivity() {
-  const { downloads, nowPlaying } = useShellActivity()
-  const open = downloads.length > 0 || nowPlaying != null
+  const { nowPlaying } = useShellActivity()
+  const open = nowPlaying != null
 
-  const snapshotRef = React.useRef<{
-    downloads: ShellDownload[]
-    nowPlaying: ShellNowPlaying | null
-  }>({ downloads, nowPlaying })
+  const snapshotRef = React.useRef<ShellNowPlaying | null>(nowPlaying)
   if (open) {
-    snapshotRef.current = { downloads, nowPlaying }
+    snapshotRef.current = nowPlaying
   }
-  const shown = open ? { downloads, nowPlaying } : snapshotRef.current
+  const shown = open ? nowPlaying : snapshotRef.current
 
   return (
     <motion.div
@@ -146,12 +83,7 @@ export function HeaderActivity() {
       data-testid="header-activity"
       aria-hidden={!open}
     >
-      {shown.downloads.length > 0 ? (
-        <HeaderDownloadIcon downloads={shown.downloads} />
-      ) : null}
-      {shown.nowPlaying ? (
-        <HeaderAudioPill session={shown.nowPlaying} />
-      ) : null}
+      {shown ? <HeaderAudioPill session={shown} /> : null}
     </motion.div>
   )
 }

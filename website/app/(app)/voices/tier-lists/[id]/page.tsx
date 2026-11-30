@@ -21,7 +21,9 @@ export default async function Page({
   if (!detail) notFound()
 
   await seedAllVoiceCatalogs()
-  const catalogVoices = detail.isOwner ? await listVoiceCards() : []
+  const catalogVoices = detail.isOwner
+    ? await listVoiceCards(account?.id ?? null)
+    : []
   const canVote = canSeeCommunityData(account?.communitySharing)
   const votes =
     canVote && detail.visibility === "public"

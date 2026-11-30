@@ -12,6 +12,12 @@ export type VoiceCard = {
   delivery: "local" | "cloud" | "nc"
   freeTierNote: string | null
   tryUrl: string | null
+  /** public | private — shown in voice detail, not on the card */
+  visibility: "private" | "public"
+  /** User-owned clone (accountId set). Detail only. */
+  isCloned: boolean
+  /** Viewer owns this voice. Detail only. */
+  isMine: boolean
 }
 
 export type VoiceInstallInfo = {

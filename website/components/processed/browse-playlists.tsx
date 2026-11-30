@@ -5,11 +5,9 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon, PlayIcon } from "@hugeicons/core-free-icons"
 import { motion } from "motion/react"
 
-import {
-  BrowseFilterAside,
-  ViewAsListOnly,
-} from "@/components/browse/browse-filter-aside"
+import { BrowseFilterAside } from "@/components/browse/browse-filter-aside"
 import { BrowsePageHeader } from "@/components/browse/browse-page-header"
+import { GroupByTags } from "@/components/browse/filter-tag"
 import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { usePinnedPlayer } from "@/components/processed/pinned-player"
@@ -219,18 +217,17 @@ export function BrowsePlaylists({
           setSearch("")
           setEmptiness("all")
         }}
-        onClose={() => setFiltersOpen(false)}
+        search={
+          <Input
+            id="playlist-search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Name…"
+            aria-label="Search playlists"
+          />
+        }
         filterBy={
           <>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="playlist-search">Search</Label>
-              <Input
-                id="playlist-search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Name…"
-              />
-            </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="playlist-emptiness">Tracks</Label>
               <FilterSelect
@@ -262,21 +259,16 @@ export function BrowsePlaylists({
           </>
         }
         groupBy={
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="playlist-group-by">Group by</Label>
-            <FilterSelect
-              id="playlist-group-by"
-              data-testid="playlist-group-by"
-              value={groupBy}
-              onValueChange={(next) => setGroupBy(next as PlaylistGroupBy)}
-              options={[
-                { value: "none", label: "None" },
-                { value: "tracks", label: "Tracks" },
-              ]}
-            />
-          </div>
+          <GroupByTags
+            testId="playlist-group-by"
+            value={groupBy}
+            onChange={(next) => setGroupBy(next as PlaylistGroupBy)}
+            options={[
+              { value: "none", label: "None" },
+              { value: "tracks", label: "Tracks" },
+            ]}
+          />
         }
-        viewAs={<ViewAsListOnly />}
       />
     )
     return () => setFilterAside(null)

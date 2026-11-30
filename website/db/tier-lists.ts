@@ -128,6 +128,8 @@ async function loadVoicesByIds(
       modelName: models.name,
       engine: models.engine,
       engineVoiceId: voices.engineVoiceId,
+      accountId: voices.accountId,
+      visibility: voices.visibility,
       originalSampleKey: voices.originalSampleKey,
       processedSampleKey: voices.processedSampleKey,
       tagName: tags.name,
@@ -164,6 +166,9 @@ async function loadVoicesByIds(
       delivery: afford.delivery,
       freeTierNote: afford.freeTierNote,
       tryUrl: afford.tryUrl,
+      visibility: row.visibility,
+      isCloned: row.accountId != null,
+      isMine: false,
     }
   }
   return byId

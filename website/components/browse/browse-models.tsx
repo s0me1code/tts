@@ -5,12 +5,9 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 import { motion } from "motion/react"
 
-import {
-  BrowseFilterAside,
-  ViewAsListOnly,
-} from "@/components/browse/browse-filter-aside"
+import { BrowseFilterAside } from "@/components/browse/browse-filter-aside"
 import { BrowsePageHeader } from "@/components/browse/browse-page-header"
-import { FilterTag } from "@/components/browse/filter-tag"
+import { FilterTag, GroupByTags } from "@/components/browse/filter-tag"
 import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import {
@@ -20,9 +17,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
-import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import type { CatalogModel } from "@/db/voices"
 import { easeInOutTransition } from "@/lib/animation"
@@ -322,63 +317,50 @@ export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
         testId="model-filters"
         activeCount={activeFilterCount}
         onClear={clearFilters}
-        onClose={() => setFiltersOpen(false)}
+        search={
+          <Input
+            id="model-search"
+            data-testid="model-search"
+            placeholder="Model name…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search models"
+            className="rounded-lg text-base"
+          />
+        }
         filterBy={
-          <>
-            <div className="flex flex-col gap-2">
-              <Label
-                htmlFor="model-search"
-                className="text-sm text-muted-foreground"
-              >
-                Search
-              </Label>
-              <Input
-                id="model-search"
-                data-testid="model-search"
-                placeholder="Model name…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="rounded-lg text-base"
-              />
-            </div>
-            {facets.engines.length > 0 ? (
-              <fieldset className="flex flex-col gap-2.5">
-                <legend className="text-sm font-medium text-muted-foreground">
-                  Engine
-                </legend>
-                <div className="flex flex-wrap gap-2">
-                  {facets.engines.map((engine) => (
-                    <FilterTag
-                      key={engine}
-                      label={engineLabel(engine)}
-                      selected={engines.has(engine)}
-                      onToggle={() =>
-                        setEngines((prev) => toggleInSet(prev, engine))
-                      }
-                      testId={`filter-engine-${engine.toLowerCase()}`}
-                    />
-                  ))}
-                </div>
-              </fieldset>
-            ) : null}
-          </>
+          facets.engines.length > 0 ? (
+            <fieldset className="flex flex-col gap-2.5">
+              <legend className="text-sm font-medium text-muted-foreground">
+                Engine
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {facets.engines.map((engine) => (
+                  <FilterTag
+                    key={engine}
+                    label={engineLabel(engine)}
+                    selected={engines.has(engine)}
+                    onToggle={() =>
+                      setEngines((prev) => toggleInSet(prev, engine))
+                    }
+                    testId={`filter-engine-${engine.toLowerCase()}`}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          ) : null
         }
         groupBy={
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="model-group-by">Group by</Label>
-            <FilterSelect
-              id="model-group-by"
-              data-testid="model-group-by"
-              value={groupBy}
-              onValueChange={(next) => setGroupBy(next as ModelGroupBy)}
-              options={[
-                { value: "none", label: "None" },
-                { value: "engine", label: "Engine" },
-              ]}
-            />
-          </div>
+          <GroupByTags
+            testId="model-group-by"
+            value={groupBy}
+            onChange={(next) => setGroupBy(next as ModelGroupBy)}
+            options={[
+              { value: "none", label: "None" },
+              { value: "engine", label: "Engine" },
+            ]}
+          />
         }
-        viewAs={<ViewAsListOnly />}
       />
     )
   }, [
@@ -434,7 +416,7 @@ export function BrowseModels({ catalog }: { catalog: CatalogModel[] }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col">
       <BrowsePageHeader
         title="Models"
         countLabel={countLabel}

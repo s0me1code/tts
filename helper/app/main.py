@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import queue
+import threading
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.content import ContentError, fetch_chapter, fetch_languages, search_novels
 from app.content.http import HttpError
 from app.translate import TranslationError, translate_text
+from app.engines import chatterbox as chatterbox_engine
 from app.engines.common import AlignerNotInstalledError, UnknownVoiceError
 from app.hardware import hardware_snapshot, set_force_cpu, resolve_selected, torch_device_for_backend
 from app.jobs import (
@@ -35,6 +39,7 @@ from app.cloud_credentials import (
     set_cloud_credentials,
 )
 from app.models_registry import (
+    CHATTERBOX_MODEL_ID,
     KOKORO_MODEL_ID,
     ModelNotInstalledError,
     install_model,
@@ -170,12 +175,64 @@ def models() -> dict[str, list[dict[str, str]]]:
 
 
 @app.post("/models/install")
-def models_install(body: InstallBody) -> dict[str, str]:
-    try:
-        path = install_model(body.model_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"model_id": body.model_id, "path": str(path)}
+def models_install(body: InstallBody) -> StreamingResponse:
+    """NDJSON progress stream, then a final `{done, path}` or `{error}` line."""
+    events: queue.Queue[tuple[str, object, str]] = queue.Queue()
+
+    def on_progress(value: float, detail: str = "") -> None:
+        events.put(("progress", float(value), detail))
+
+    def worker() -> None:
+        try:
+            path = install_model(body.model_id, on_progress=on_progress)
+            events.put(("done", str(path), ""))
+        except ValueError as exc:
+            events.put(("error", str(exc), ""))
+        except Exception as exc:  # noqa: BLE001 — surface to client stream
+            events.put(("error", str(exc), ""))
+
+    threading.Thread(target=worker, name=f"install-{body.model_id}", daemon=True).start()
+
+    def generate():
+        while True:
+            kind, payload, detail = events.get()
+            if kind == "progress":
+                yield (
+                    json.dumps(
+                        {
+                            "progress": payload,
+                            "detail": detail,
+                            "model_id": body.model_id,
+                        }
+                    )
+                    + "\n"
+                )
+            elif kind == "done":
+                yield (
+                    json.dumps(
+                        {
+                            "done": True,
+                            "path": payload,
+                            "progress": 1.0,
+                            "model_id": body.model_id,
+                        }
+                    )
+                    + "\n"
+                )
+                break
+            else:
+                yield (
+                    json.dumps(
+                        {
+                            "error": payload,
+                            "model_id": body.model_id,
+                        }
+                    )
+                    + "\n"
+                )
+                break
+
+    return StreamingResponse(generate(), media_type="application/x-ndjson")
 
 
 @app.delete("/models/{model_id}")
@@ -240,6 +297,92 @@ def synthesize_route(body: SynthesizeBody) -> dict[str, str]:
         "path": str(result.path),
         "timeline_path": str(result.timeline_path) if result.timeline_path else "",
     }
+
+
+@app.post("/clone-voice")
+async def clone_voice_route(
+    reference: UploadFile = File(...),
+    language: str = Form(...),
+    name: str = Form(""),
+    sample_text: str = Form(""),
+) -> dict[str, str]:
+    """Create a Chatterbox clone from a reference clip and one sample only."""
+    selected = resolve_selected()
+    device = torch_device_for_backend(selected["compute_backend"])
+    data = await reference.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty reference audio")
+    try:
+        result = chatterbox_engine.clone_voice(
+            data,
+            language_id=language,
+            sample_text=sample_text.strip() or None,
+            device=device,
+            name_hint=name.strip() or None,
+        )
+    except ModelNotInstalledError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "model_not_installed", "model_id": exc.model_id},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UnknownVoiceError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "unknown_voice", "engine_voice_id": exc.engine_voice_id},
+        ) from exc
+    engine_voice_id = result["engine_voice_id"]
+    return {
+        "engine_voice_id": engine_voice_id,
+        "language_id": result["language_id"],
+        "model_id": CHATTERBOX_MODEL_ID,
+        "sample_url": f"/clone-voice/{engine_voice_id}/sample",
+        "ref_url": f"/clone-voice/{engine_voice_id}/ref",
+    }
+
+
+@app.get("/clone-voice/{engine_voice_id}/sample")
+def clone_voice_sample(engine_voice_id: str) -> FileResponse:
+    from app.paths import kind_dir
+
+    candidate = kind_dir("audio") / f"clone-sample-{engine_voice_id}.wav"
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="sample not found")
+    return FileResponse(
+        path=str(candidate),
+        media_type="audio/wav",
+        filename=candidate.name,
+    )
+
+
+@app.get("/clone-voice/{engine_voice_id}/ref")
+def clone_voice_ref(engine_voice_id: str) -> FileResponse:
+    from app.engines.chatterbox import _ref_path
+
+    path = _ref_path(engine_voice_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="ref not found")
+    return FileResponse(
+        path=str(path),
+        media_type="audio/wav",
+        filename=path.name,
+    )
+
+
+@app.put("/clone-voice/{engine_voice_id}/ref")
+async def clone_voice_install_ref(
+    engine_voice_id: str,
+    reference: UploadFile = File(...),
+) -> dict[str, str]:
+    """Install a clone reference wav on this helper (for Kitchen synth)."""
+    data = await reference.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty reference audio")
+    if not engine_voice_id.startswith("cb_"):
+        raise HTTPException(status_code=400, detail="not a clone voice id")
+    path = chatterbox_engine.ensure_ref_from_bytes(engine_voice_id, data)
+    return {"engine_voice_id": engine_voice_id, "ref_path": str(path)}
 
 
 @app.get("/jobs")

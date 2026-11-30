@@ -21,7 +21,7 @@ A text-to-speech platform built from two parts that work together:
 The website controls the helper. Users can also keep their content in the cloud, either privately (available from any device, including a phone) or shared with other users.
 
 **Ground rules for this cycle**
-- Voices are **curated by the owner**. Users cannot add, upload, or clone voices. Voice cloning is out of scope for now and may come much later.
+- Voices are mostly **owner-curated**. Users may create **Chatterbox clones** (reference clip + one sample) on the Clone page, with private/public visibility. Other engines stay curated-only.
 - Each voice is tied to exactly one model; many voices may share that model. The user does **not** install a model up front. When they pick a voice whose model is missing, the site prompts them to install it. Installing a shared model (for example Kokoro-82M) unlocks every voice that points at it.
 - Content comes from **supported source websites**. For now the user pastes URLs. A browser extension comes in a later cycle.
 
@@ -250,7 +250,7 @@ This was confirmed as possible and is a well-established pattern.
 
 | Topic | Decision |
 |---|---|
-| Voices | Curated by the owner, no cloning, no user uploads |
+| Voices | Curated catalog + user Chatterbox clones (private/public); no other user uploads |
 | Models | Each voice points at one model; many voices may share a model. Installed on demand. First engine: Kokoro-82M |
 | Speed | Calculated: total processing seconds ÷ total words, shown as seconds per 1,000 words. Not a hand-set field |
 | Voice traits | Tag groups and tags (Granularity is a tag group) |
@@ -299,7 +299,7 @@ This was confirmed as possible and is a well-established pattern.
 
 ## 8. Out of scope for this cycle
 
-- Voice cloning and user-provided voices
+- Cloning with engines other than Chatterbox
 - The browser extension
 - Remote control of the helper from other devices
 - Voice preview comparisons

@@ -87,6 +87,11 @@ export const voices = pgTable("voices", {
     .notNull()
     .references(() => models.id, { onDelete: "restrict" }),
   engineVoiceId: text("engine_voice_id").notNull().unique(),
+  /** Null for curated catalog voices; set for user-cloned voices. */
+  accountId: uuid("account_id").references(() => accounts.id, {
+    onDelete: "cascade",
+  }),
+  visibility: visibilityEnum("visibility").notNull().default("public"),
   /** R2 object key; null when this voice has no original clip (e.g. Kokoro). */
   originalSampleKey: text("original_sample_key"),
   /** R2 object key for the curated processed preview clip. */

@@ -7,14 +7,14 @@ import {
 import { requireWriteAccessOrPrompt } from "@/lib/require-write-access"
 
 export default async function Page() {
-  const { prompt } = await requireWriteAccessOrPrompt()
+  const access = await requireWriteAccessOrPrompt()
 
-  if (prompt) {
+  if (access.prompt) {
     return <CommunitySharingPrompt />
   }
 
   await seedAllVoiceCatalogs()
-  const voices = await listVoiceCards()
+  const voices = await listVoiceCards(access.account.id)
 
   return <CreateTierList voices={voices} />
 }

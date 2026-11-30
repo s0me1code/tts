@@ -27,6 +27,9 @@ function voice(partial: Partial<VoiceCard> & Pick<VoiceCard, "id" | "name">): Vo
     delivery: "local",
     freeTierNote: null,
     tryUrl: null,
+    visibility: "public",
+    isCloned: false,
+    isMine: false,
     ...partial,
   }
 }

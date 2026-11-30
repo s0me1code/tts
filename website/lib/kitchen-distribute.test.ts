@@ -18,6 +18,9 @@ function voice(id: string): VoiceCard {
     delivery: "local",
     freeTierNote: "Local · $0 after install (disk / GPU only)",
     tryUrl: null,
+    visibility: "public",
+    isCloned: false,
+    isMine: false,
   }
 }
 

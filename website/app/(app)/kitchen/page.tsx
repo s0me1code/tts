@@ -12,7 +12,7 @@ import { getOptionalAccount } from "@/lib/auth"
 export default async function Page() {
   await seedAllVoiceCatalogs()
   const account = await getOptionalAccount()
-  const voices = await listVoiceCards()
+  const voices = await listVoiceCards(account?.id ?? null)
 
   const [picker, membershipByVoiceId] = await Promise.all([
     account

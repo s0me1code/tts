@@ -4,6 +4,7 @@ import {
   BookOpen01Icon,
   CookingPotIcon,
   CpuIcon,
+  Mic01Icon,
   Playlist01Icon,
   UserAccountIcon,
 } from "@hugeicons/core-free-icons"
@@ -34,6 +35,11 @@ export const navLinks: NavLink[] = [
     title: "Kitchen",
     url: "/kitchen",
     icon: CookingPotIcon,
+  },
+  {
+    title: "Clone",
+    url: "/clone",
+    icon: Mic01Icon,
   },
   {
     title: "Dual-reader",

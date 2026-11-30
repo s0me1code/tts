@@ -1,5 +1,6 @@
 import { getVoiceSampleObjectKey } from "@/db/voices"
 import type { VoiceSampleKind } from "@/db/voice-types"
+import { getOptionalAccount } from "@/lib/auth"
 import { r2GetObject } from "@/lib/r2"
 
 export const runtime = "nodejs"
@@ -19,7 +20,12 @@ export async function GET(
     return new Response("kind must be original or processed", { status: 400 })
   }
 
-  const key = await getVoiceSampleObjectKey(voiceId, kind)
+  const account = await getOptionalAccount()
+  const key = await getVoiceSampleObjectKey(
+    voiceId,
+    kind,
+    account?.id ?? null
+  )
   if (!key) {
     return new Response("sample not found", { status: 404 })
   }
@@ -33,7 +39,10 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": contentType || "audio/mpeg",
-        "Cache-Control": "public, max-age=86400, immutable",
+        "Cache-Control":
+          account?.id != null
+            ? "private, max-age=3600"
+            : "public, max-age=86400, immutable",
       },
     })
   } catch (error) {

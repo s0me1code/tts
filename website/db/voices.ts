@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm"
+import { eq, isNull, or } from "drizzle-orm"
 
 import { affordabilityForVoice } from "@/lib/voice-affordability"
 
@@ -23,7 +23,14 @@ import {
   QWEN_SPEAKERS,
   QWEN_TTS_MODEL_ID,
 } from "./qwen-voices"
-import { models, tagGroups, tags, voiceTags, voices } from "./schema"
+import {
+  models,
+  tagGroups,
+  tags,
+  voiceTags,
+  voices,
+  type Visibility,
+} from "./schema"
 import type {
   VoiceCard,
   VoiceInstallInfo,
@@ -413,11 +420,16 @@ export async function seedPiperCatalog(
 export async function seedChatterboxCatalog(
   options: { force?: boolean } = {}
 ): Promise<void> {
-  await seedModelSpeakers(
-    CHATTERBOX_MODEL,
-    CHATTERBOX_SPEAKERS.map((s) => ({ ...s, deliveryTag: "Local" as const })),
-    options
+  // Always upsert speakers so curated display names stay in sync
+  // (e.g. "Chatterbox (default)") even after the first seed.
+  await upsertCatalogModel(CHATTERBOX_MODEL)
+  await upsertSpeakersForModel(
+    CHATTERBOX_MODEL.id,
+    CHATTERBOX_SPEAKERS.map((s) => ({ ...s, deliveryTag: "Local" as const }))
   )
+  if (options.force) {
+    // force is a no-op beyond the upsert above; kept for API parity.
+  }
 }
 
 export async function seedXttsCatalog(
@@ -477,7 +489,28 @@ export async function seedAllVoiceCatalogs(
   await seedPollyCatalog(options)
 }
 
-export async function listVoiceCards(): Promise<VoiceCard[]> {
+function voiceVisibleToViewer(
+  visibility: Visibility,
+  accountId: string | null,
+  viewerAccountId: string | null | undefined
+): boolean {
+  if (visibility === "public") return true
+  if (!viewerAccountId || !accountId) return false
+  return accountId === viewerAccountId
+}
+
+export async function listVoiceCards(
+  viewerAccountId?: string | null
+): Promise<VoiceCard[]> {
+  const visibilityClause =
+    viewerAccountId != null && viewerAccountId !== ""
+      ? or(
+          eq(voices.visibility, "public"),
+          eq(voices.accountId, viewerAccountId),
+          isNull(voices.accountId)
+        )
+      : or(eq(voices.visibility, "public"), isNull(voices.accountId))
+
   const rows = await db()
     .select({
       id: voices.id,
@@ -486,6 +519,8 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
       modelName: models.name,
       engine: models.engine,
       engineVoiceId: voices.engineVoiceId,
+      accountId: voices.accountId,
+      visibility: voices.visibility,
       originalSampleKey: voices.originalSampleKey,
       processedSampleKey: voices.processedSampleKey,
       tagName: tags.name,
@@ -494,16 +529,23 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
     .innerJoin(models, eq(voices.modelId, models.id))
     .leftJoin(voiceTags, eq(voices.id, voiceTags.voiceId))
     .leftJoin(tags, eq(voiceTags.tagId, tags.id))
+    .where(visibilityClause)
     .orderBy(voices.name)
 
   const byId = new Map<string, VoiceCard>()
   for (const row of rows) {
+    if (
+      !voiceVisibleToViewer(row.visibility, row.accountId, viewerAccountId)
+    ) {
+      continue
+    }
     const current = byId.get(row.id)
     if (!current) {
       const afford = affordabilityForVoice({
         modelId: row.modelId,
         engine: row.engine,
       })
+      const isCloned = row.accountId != null
       byId.set(row.id, {
         id: row.id,
         name: row.name,
@@ -517,6 +559,11 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
         delivery: afford.delivery,
         freeTierNote: afford.freeTierNote,
         tryUrl: afford.tryUrl,
+        visibility: row.visibility,
+        isCloned,
+        isMine: Boolean(
+          viewerAccountId && row.accountId === viewerAccountId
+        ),
       })
       continue
     }
@@ -530,19 +577,111 @@ export async function listVoiceCards(): Promise<VoiceCard[]> {
 
 export async function getVoiceSampleObjectKey(
   voiceId: string,
-  kind: VoiceSampleKind
+  kind: VoiceSampleKind,
+  viewerAccountId?: string | null
 ): Promise<string | null> {
   const [row] = await db()
     .select({
       originalSampleKey: voices.originalSampleKey,
       processedSampleKey: voices.processedSampleKey,
+      accountId: voices.accountId,
+      visibility: voices.visibility,
     })
     .from(voices)
     .where(eq(voices.id, voiceId))
     .limit(1)
 
   if (!row) return null
+  if (!voiceVisibleToViewer(row.visibility, row.accountId, viewerAccountId)) {
+    return null
+  }
   return kind === "original" ? row.originalSampleKey : row.processedSampleKey
+}
+
+export type CreateClonedVoiceInput = {
+  accountId: string
+  name: string
+  engineVoiceId: string
+  language: string
+  visibility: Visibility
+  gender?: "Female" | "Male"
+  originalSampleKey: string
+  processedSampleKey: string
+}
+
+export async function createClonedChatterboxVoice(
+  input: CreateClonedVoiceInput
+): Promise<{ id: string; engineVoiceId: string }> {
+  await upsertCatalogModel(CHATTERBOX_MODEL)
+  const tagId = await ensureTagGroupsAndNames([
+    {
+      engineVoiceId: input.engineVoiceId,
+      name: input.name,
+      language: input.language,
+      gender: input.gender ?? "Female",
+      deliveryTag: "Local",
+    },
+  ])
+
+  const [voice] = await db()
+    .insert(voices)
+    .values({
+      name: input.name,
+      modelId: CHATTERBOX_MODEL_ID,
+      engineVoiceId: input.engineVoiceId,
+      accountId: input.accountId,
+      visibility: input.visibility,
+      originalSampleKey: input.originalSampleKey,
+      processedSampleKey: input.processedSampleKey,
+    })
+    .returning({ id: voices.id, engineVoiceId: voices.engineVoiceId })
+
+  if (!voice) throw new Error("failed to create cloned voice")
+
+  const tagRows = [
+    {
+      voiceId: voice.id,
+      tagId: tagId(LANGUAGE_GROUP.id, input.language),
+    },
+    {
+      voiceId: voice.id,
+      tagId: tagId(DELIVERY_GROUP.id, "Local"),
+    },
+  ]
+  if (input.gender) {
+    tagRows.push({
+      voiceId: voice.id,
+      tagId: tagId(GENDER_GROUP.id, input.gender),
+    })
+  }
+  await db().insert(voiceTags).values(tagRows).onConflictDoNothing()
+
+  return voice
+}
+
+export async function setVoiceSampleKeys(
+  engineVoiceId: string,
+  keys: { originalSampleKey?: string; processedSampleKey?: string }
+): Promise<void> {
+  const patch: {
+    originalSampleKey?: string
+    processedSampleKey?: string
+    updatedAt: Date
+  } = { updatedAt: new Date() }
+  if (keys.originalSampleKey !== undefined) {
+    patch.originalSampleKey = keys.originalSampleKey
+  }
+  if (keys.processedSampleKey !== undefined) {
+    patch.processedSampleKey = keys.processedSampleKey
+  }
+  const updated = await db()
+    .update(voices)
+    .set(patch)
+    .where(eq(voices.engineVoiceId, engineVoiceId))
+    .returning({ id: voices.id })
+  if (updated.length === 0) {
+    throw new Error(`unknown voice engine_voice_id: ${engineVoiceId}`)
+  }
 }
 
 export async function setVoiceProcessedSampleKey(

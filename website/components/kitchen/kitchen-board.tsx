@@ -60,6 +60,7 @@ import {
   helperFetchChapter,
   helperProcessedAudioUrl,
   helperTranslate,
+  installCloneRefOnHelper,
   installHelperModel,
   pauseHelperJobs,
   removeHelperJob,
@@ -71,6 +72,7 @@ import {
   type HelperPlaylist,
   type HelperProcessedItem,
 } from "@/lib/helper"
+import { siteSampleUrl } from "@/lib/voice-sample"
 import {
   groupJobsByVoiceId,
   voiceForChapterIndex,
@@ -1262,7 +1264,19 @@ export function KitchenBoard({
       "Model install",
       QWEN_ALIGNER_MODEL_ID
     )
-    const result = await installHelperModel(QWEN_ALIGNER_MODEL_ID)
+    const result = await installHelperModel(
+      QWEN_ALIGNER_MODEL_ID,
+      undefined,
+      undefined,
+      (progress, detail) => {
+        shellActivity.updateDownload(downloadId, {
+          progress,
+          detail: detail
+            ? `${QWEN_ALIGNER_MODEL_ID} · ${detail}`
+            : QWEN_ALIGNER_MODEL_ID,
+        })
+      }
+    )
     setInstalling(false)
     if (result.ok) {
       shellActivity.finishDownload(downloadId)
@@ -1291,6 +1305,29 @@ export function KitchenBoard({
     return null
   }
 
+  async function ensureCloneRefReady(voice: VoiceCard): Promise<string | null> {
+    if (!voice.isCloned || !voice.engineVoiceId.startsWith("cb_")) {
+      return null
+    }
+    if (!voice.hasOriginalSample) {
+      return "This cloned voice has no reference audio on the site."
+    }
+    try {
+      const res = await fetch(siteSampleUrl(voice.id, "original"))
+      if (!res.ok) {
+        return `Could not download clone reference (${res.status}).`
+      }
+      const blob = await res.blob()
+      const installed = await installCloneRefOnHelper(voice.engineVoiceId, blob)
+      if (!installed.ok) return installed.error
+      return null
+    } catch (err) {
+      return err instanceof Error
+        ? err.message
+        : "Failed to install clone reference on helper"
+    }
+  }
+
   async function enqueueWithVoice(
     voice: VoiceCard,
     payload: {
@@ -1300,6 +1337,8 @@ export function KitchenBoard({
       chapter?: number | null
     }
   ): Promise<string | null> {
+    const refError = await ensureCloneRefReady(voice)
+    if (refError) return refError
     const result = await createHelperJob({
       text: payload.text,
       voiceId: voice.id,

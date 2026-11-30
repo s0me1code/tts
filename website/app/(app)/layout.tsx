@@ -12,6 +12,7 @@ import { InsetAsideOutlet, InsetAsideProvider } from "@/components/inset-aside"
 import { PinnedPlayerProvider } from "@/components/processed/pinned-player"
 import { HeaderActivity } from "@/components/shell-activity/header-activity"
 import { ShellActivityProvider } from "@/components/shell-activity/shell-activity"
+import { ShellDownloads } from "@/components/shell-activity/shell-downloads"
 import { Separator } from "@/components/ui/separator"
 import {
   SidebarInset,
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { listCatalogModels, listVoiceCards, seedAllVoiceCatalogs } from "@/db/voices"
+import { getOptionalAccount } from "@/lib/auth"
 import { buildBrowseFilterFacets } from "@/lib/browse-filter-facets"
 
 export default async function AppLayout({
@@ -28,8 +30,9 @@ export default async function AppLayout({
   children: React.ReactNode
 }>) {
   await seedAllVoiceCatalogs()
+  const account = await getOptionalAccount()
   const [voices, models] = await Promise.all([
-    listVoiceCards(),
+    listVoiceCards(account?.id ?? null),
     listCatalogModels(),
   ])
   const facets = buildBrowseFilterFacets({ voices, models })
@@ -60,7 +63,8 @@ export default async function AppLayout({
                             <HeaderActivity />
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-3 px-4">
+                        <div className="flex shrink-0 items-center gap-2 px-4">
+                          <ShellDownloads />
                           <HelperStatus />
                           <AuthNav />
                         </div>

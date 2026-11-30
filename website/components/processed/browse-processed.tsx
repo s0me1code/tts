@@ -3,12 +3,9 @@
 import * as React from "react"
 import { motion } from "motion/react"
 
-import {
-  BrowseFilterAside,
-  ViewAsListOnly,
-} from "@/components/browse/browse-filter-aside"
+import { BrowseFilterAside } from "@/components/browse/browse-filter-aside"
 import { BrowsePageHeader } from "@/components/browse/browse-page-header"
-import { FilterTag } from "@/components/browse/filter-tag"
+import { FilterTag, GroupByTags } from "@/components/browse/filter-tag"
 import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { AddToPlaylistSelect } from "@/components/processed/add-to-playlist-select"
@@ -20,9 +17,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
-import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import { easeInOutTransition } from "@/lib/animation"
 import {
@@ -280,18 +275,17 @@ export function BrowseProcessed({
         testId="processed-filters"
         activeCount={activeFilterCount}
         onClear={clearFilters}
-        onClose={() => setFiltersOpen(false)}
+        search={
+          <Input
+            id="processed-search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Text, source, voice…"
+            aria-label="Search processed"
+          />
+        }
         filterBy={
           <>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="processed-search">Search</Label>
-              <Input
-                id="processed-search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Text, source, voice…"
-              />
-            </div>
             <div className="flex flex-col gap-2">
               <p className="text-sm font-medium text-muted-foreground">Date</p>
               <div className="flex flex-wrap gap-2">
@@ -411,25 +405,20 @@ export function BrowseProcessed({
           </>
         }
         groupBy={
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="processed-group-by">Group by</Label>
-            <FilterSelect
-              id="processed-group-by"
-              data-testid="processed-group-by"
-              value={groupBy}
-              onValueChange={(next) => setGroupBy(next as ProcessedGroupBy)}
-              options={[
-                { value: "source", label: "Source" },
-                { value: "voice", label: "Voice" },
-                { value: "model", label: "Model" },
-                { value: "date", label: "Date" },
-                { value: "kind", label: "Kind" },
-                { value: "none", label: "None" },
-              ]}
-            />
-          </div>
+          <GroupByTags
+            testId="processed-group-by"
+            value={groupBy}
+            onChange={(next) => setGroupBy(next as ProcessedGroupBy)}
+            options={[
+              { value: "source", label: "Source" },
+              { value: "voice", label: "Voice" },
+              { value: "model", label: "Model" },
+              { value: "date", label: "Date" },
+              { value: "kind", label: "Kind" },
+              { value: "none", label: "None" },
+            ]}
+          />
         }
-        viewAs={<ViewAsListOnly />}
       />
     )
     return () => setFilterAside(null)

@@ -23,7 +23,7 @@ import {
   writeStoredVoiceView,
   type VoiceViewId,
 } from "@/components/browse/browse-voice-card"
-import { FilterTag } from "@/components/browse/filter-tag"
+import { FilterTag, GroupByTags } from "@/components/browse/filter-tag"
 import { useSetFilterAside } from "@/components/filter-aside"
 import { useSetInsetAside } from "@/components/inset-aside"
 import { useShellActivity } from "@/components/shell-activity/shell-activity"
@@ -35,9 +35,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
-import { FilterSelect } from "@/components/ui/filter-select"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { useHelperStatus } from "@/hooks/use-helper-status"
 import {
   samplePlayerKey,
@@ -225,7 +223,17 @@ function VoiceInspector({
       "Model install",
       voice.modelId
     )
-    const result = await installHelperModel(voice.modelId)
+    const result = await installHelperModel(
+      voice.modelId,
+      undefined,
+      undefined,
+      (progress, detail) => {
+        shellActivity.updateDownload(downloadId, {
+          progress,
+          detail: detail ? `${voice.modelId} · ${detail}` : voice.modelId,
+        })
+      }
+    )
     setInstalling(false)
     if (!result.ok) {
       setInstallError(result.error)
@@ -309,6 +317,26 @@ function VoiceInspector({
               </span>
             ))}
           </div>
+          {voice.isCloned || voice.visibility === "private" || voice.isMine ? (
+            <div
+              className="flex flex-wrap gap-2 pt-1"
+              data-testid="voice-clone-meta"
+            >
+              {voice.isCloned ? (
+                <span className="rounded-md bg-muted px-2.5 py-1 text-sm text-foreground/80">
+                  Cloned
+                </span>
+              ) : null}
+              <span className="rounded-md bg-muted px-2.5 py-1 text-sm text-foreground/80">
+                {voice.visibility === "private" ? "Private" : "Public"}
+              </span>
+              {voice.isMine ? (
+                <span className="rounded-md bg-muted px-2.5 py-1 text-sm text-foreground/80">
+                  Yours
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -641,25 +669,20 @@ export function BrowseVoices({
         testId="voice-filters"
         activeCount={activeFilterCount}
         onClear={clearFilters}
-        onClose={() => setFiltersOpen(false)}
+        viewAs={<VoiceViewSwitch view={view} onChange={onViewChange} />}
+        search={
+          <Input
+            id="voice-search"
+            data-testid="voice-search"
+            placeholder="Voice name…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search voices"
+            className="rounded-lg text-base"
+          />
+        }
         filterBy={
           <>
-            <div className="flex flex-col gap-2">
-              <Label
-                htmlFor="voice-search"
-                className="text-sm text-muted-foreground"
-              >
-                Search
-              </Label>
-              <Input
-                id="voice-search"
-                data-testid="voice-search"
-                placeholder="Voice name…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="rounded-lg text-base"
-              />
-            </div>
             <fieldset className="flex flex-col gap-2.5">
               <legend className="text-sm font-medium text-muted-foreground">
                 Gender
@@ -735,24 +758,19 @@ export function BrowseVoices({
           </>
         }
         groupBy={
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="voice-group-by">Group by</Label>
-            <FilterSelect
-              id="voice-group-by"
-              data-testid="voice-group-by"
-              value={groupBy}
-              onValueChange={(next) => setGroupBy(next as VoiceGroupBy)}
-              options={[
-                { value: "none", label: "None" },
-                { value: "gender", label: "Gender" },
-                { value: "language", label: "Language" },
-                { value: "engine", label: "Engine" },
-                { value: "delivery", label: "Delivery" },
-              ]}
-            />
-          </div>
+          <GroupByTags
+            testId="voice-group-by"
+            value={groupBy}
+            onChange={(next) => setGroupBy(next as VoiceGroupBy)}
+            options={[
+              { value: "none", label: "None" },
+              { value: "gender", label: "Gender" },
+              { value: "language", label: "Language" },
+              { value: "engine", label: "Engine" },
+              { value: "delivery", label: "Delivery" },
+            ]}
+          />
         }
-        viewAs={<VoiceViewSwitch view={view} onChange={onViewChange} />}
       />
     )
   }, [

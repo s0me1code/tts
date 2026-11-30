@@ -586,44 +586,46 @@ export function VoiceViewSwitch({
   onChange: (next: VoiceViewId) => void
 }) {
   return (
-    <fieldset className="flex flex-col gap-2.5">
-      <legend className="text-sm font-medium text-muted-foreground">
-        View as
-      </legend>
-      <div
-        role="radiogroup"
-        aria-label="Voice view"
-        className="grid grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1"
-      >
-        {VOICE_VIEWS.map((item) => {
-          const active = item.id === view
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              data-testid={`voice-view-${item.id}`}
-              onClick={() => onChange(item.id)}
-              className={cn(
-                "flex min-w-0 flex-col items-center gap-1 rounded-md px-1 py-2 text-sm transition-colors",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-foreground/80 hover:bg-muted hover:text-foreground"
-              )}
-            >
-              <HugeiconsIcon
-                aria-hidden
-                icon={item.icon}
-                strokeWidth={2}
-                className="size-4"
+    <div
+      role="radiogroup"
+      aria-label="View as"
+      className="grid grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1"
+    >
+      {VOICE_VIEWS.map((item) => {
+        const active = item.id === view
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            aria-label={item.label}
+            data-testid={`voice-view-${item.id}`}
+            onClick={() => onChange(item.id)}
+            className={cn(
+              "relative flex items-center justify-center rounded-md px-1 py-2 transition-colors",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              active
+                ? "text-primary-foreground"
+                : "text-foreground/80 hover:text-foreground"
+            )}
+          >
+            {active ? (
+              <motion.span
+                layoutId="voice-view-pill"
+                className="absolute inset-0 rounded-md bg-primary"
+                transition={easeInOutTransition}
               />
-              <span className="truncate">{item.label}</span>
-            </button>
-          )
-        })}
-      </div>
-    </fieldset>
+            ) : null}
+            <HugeiconsIcon
+              aria-hidden
+              icon={item.icon}
+              strokeWidth={2}
+              className="relative z-10 size-4"
+            />
+          </button>
+        )
+      })}
+    </div>
   )
 }

@@ -269,10 +269,122 @@ export async function installVoiceSample(
   }
 }
 
+export type CloneVoiceHelperResult = {
+  engineVoiceId: string
+  languageId: string
+  modelId: string
+  sampleUrl: string
+  refUrl: string
+}
+
+export async function cloneVoiceOnHelper(
+  input: {
+    reference: Blob
+    language: string
+    name?: string
+    sampleText?: string
+  },
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<
+  { ok: true; data: CloneVoiceHelperResult } | { ok: false; error: string }
+> {
+  try {
+    const form = new FormData()
+    form.set("reference", input.reference, "reference.wav")
+    form.set("language", input.language)
+    if (input.name) form.set("name", input.name)
+    if (input.sampleText) form.set("sample_text", input.sampleText)
+    const res = await fetch(`${baseUrl}/clone-voice`, {
+      method: "POST",
+      body: form,
+      signal,
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(res, `clone failed (${res.status})`),
+      }
+    }
+    const body: unknown = await res.json()
+    if (typeof body !== "object" || body === null) {
+      return { ok: false, error: "invalid clone response" }
+    }
+    const record = body as Record<string, unknown>
+    const engineVoiceId = record.engine_voice_id
+    const languageId = record.language_id
+    const modelId = record.model_id
+    const sampleUrl = record.sample_url
+    const refUrl = record.ref_url
+    if (
+      typeof engineVoiceId !== "string" ||
+      typeof languageId !== "string" ||
+      typeof modelId !== "string" ||
+      typeof sampleUrl !== "string" ||
+      typeof refUrl !== "string"
+    ) {
+      return { ok: false, error: "clone response missing fields" }
+    }
+    return {
+      ok: true,
+      data: {
+        engineVoiceId,
+        languageId,
+        modelId,
+        sampleUrl: sampleUrl.startsWith("http")
+          ? sampleUrl
+          : `${baseUrl}${sampleUrl}`,
+        refUrl: refUrl.startsWith("http") ? refUrl : `${baseUrl}${refUrl}`,
+      },
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "clone failed",
+    }
+  }
+}
+
+export async function installCloneRefOnHelper(
+  engineVoiceId: string,
+  reference: Blob,
+  baseUrl: string = HELPER_BASE_URL,
+  signal?: AbortSignal
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const form = new FormData()
+    form.set("reference", reference, "reference.wav")
+    const res = await fetch(
+      `${baseUrl}/clone-voice/${encodeURIComponent(engineVoiceId)}/ref`,
+      {
+        method: "PUT",
+        body: form,
+        signal,
+      }
+    )
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await readHelperError(
+          res,
+          `clone ref install failed (${res.status})`
+        ),
+      }
+    }
+    return { ok: true }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "clone ref install failed",
+    }
+  }
+}
+
 export async function installHelperModel(
   modelId: string,
   baseUrl: string = HELPER_BASE_URL,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onProgress?: (progress: number, detail?: string) => void
 ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
   try {
     const res = await fetch(`${baseUrl}/models/install`, {
@@ -287,14 +399,67 @@ export async function installHelperModel(
         error: await readHelperError(res, `install failed (${res.status})`),
       }
     }
-    const body: unknown = await res.json()
-    if (typeof body !== "object" || body === null) {
-      return { ok: false, error: "invalid install response" }
+
+    // New helpers stream NDJSON progress; older ones returned a single JSON object.
+    const contentType = res.headers.get("content-type") ?? ""
+    if (!contentType.includes("ndjson") && !contentType.includes("stream")) {
+      const body: unknown = await res.json()
+      if (typeof body !== "object" || body === null) {
+        return { ok: false, error: "invalid install response" }
+      }
+      const path = (body as Record<string, unknown>).path
+      if (typeof path !== "string") {
+        return { ok: false, error: "install response missing path" }
+      }
+      onProgress?.(1, "done")
+      return { ok: true, path }
     }
-    const path = (body as Record<string, unknown>).path
-    if (typeof path !== "string") {
-      return { ok: false, error: "install response missing path" }
+
+    if (!res.body) {
+      return { ok: false, error: "install stream missing body" }
     }
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    let path: string | null = null
+    let streamError: string | null = null
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split("\n")
+      buffer = lines.pop() ?? ""
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed) continue
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(trimmed)
+        } catch {
+          continue
+        }
+        if (typeof parsed !== "object" || parsed === null) continue
+        const record = parsed as Record<string, unknown>
+        if (typeof record.progress === "number") {
+          onProgress?.(
+            Math.max(0, Math.min(1, record.progress)),
+            typeof record.detail === "string" ? record.detail : undefined
+          )
+        }
+        if (record.done === true && typeof record.path === "string") {
+          path = record.path
+          onProgress?.(1, "done")
+        }
+        if (typeof record.error === "string" && record.error.trim()) {
+          streamError = record.error.trim()
+        }
+      }
+    }
+
+    if (streamError) return { ok: false, error: streamError }
+    if (!path) return { ok: false, error: "install stream ended without path" }
     return { ok: true, path }
   } catch (err) {
     return {

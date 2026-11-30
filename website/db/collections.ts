@@ -131,6 +131,8 @@ export async function getCollectionForViewer(
       modelName: models.name,
       engine: models.engine,
       engineVoiceId: voices.engineVoiceId,
+      accountId: voices.accountId,
+      visibility: voices.visibility,
       originalSampleKey: voices.originalSampleKey,
       processedSampleKey: voices.processedSampleKey,
       tagName: tags.name,
@@ -170,6 +172,11 @@ export async function getCollectionForViewer(
       delivery: afford.delivery,
       freeTierNote: afford.freeTierNote,
       tryUrl: afford.tryUrl,
+      visibility: voice.visibility,
+      isCloned: voice.accountId != null,
+      isMine: Boolean(
+        viewerAccountId && voice.accountId === viewerAccountId
+      ),
       position: voice.position,
     })
   }

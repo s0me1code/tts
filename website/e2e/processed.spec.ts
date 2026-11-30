@@ -25,7 +25,10 @@ test.describe("Processed All and Playlists", () => {
     await expect(page.getByTestId("processed-group-by")).toBeVisible({
       timeout: 15_000,
     })
-    await expect(page.getByTestId("processed-group-by")).toHaveValue("source")
+    await expect(page.getByTestId("processed-group-by-source")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
   })
 
   test("Playlists page shows new playlist card", async ({ page }) => {
